@@ -1,0 +1,52 @@
+# Gradle / build outputs
+.gradle/
+.kotlin/
+build/
+out/
+*.apk
+*.aab
+*.apks
+*.ap_
+*.dex
+*.class
+captures/
+.externalNativeBuild/
+.cxx/
+*.hprof
+*.log
+
+# Local configuration and IDE files (contain machine-specific paths)
+local.properties
+.idea/
+*.iml
+*.ipr
+*.iws
+.DS_Store
+Thumbs.db
+
+# Signing material and secrets - never commit these
+*.jks
+*.jceks
+*.keystore
+*.bks
+*.p12
+*.pfx
+*.p8
+*.pem
+*.key
+keystore.properties
+key.properties
+signing.properties
+secrets.properties
+apikey.properties
+api-keys.properties
+google-services.json
+service-account*.json
+.env
+.env.*
+
+# Internal agent-chatroom workspace (not part of the public project)
+.agent-room/
+.agents/
+.codex/
+.aws/
