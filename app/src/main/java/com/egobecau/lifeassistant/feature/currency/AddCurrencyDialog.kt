@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,6 +32,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -81,16 +81,19 @@ internal fun AddCurrencyDialog(
     existingCodes: Set<String>,
     onAdd: (String) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "添加币种",
+    preferred: List<String>? = null, // Picks one currency instead of adding: these come first.
 ) {
     val colors = RhineTheme.colors
     var query by rememberSaveable { mutableStateOf("") }
 
-    val filtered = remember(catalog, existingCodes, query) {
+    val filtered = remember(catalog, existingCodes, preferred, query) {
         catalog
             .filter { matchesCurrencyQuery(it, query) }
             .sortedWith(
                 compareBy<CurrencyItem> { !it.available }
-                    .thenBy { existingCodes.contains(it.code) },
+                    .thenBy { existingCodes.contains(it.code) }
+                    .thenBy { item -> preferred.orEmpty().indexOf(item.code).let { if (it < 0) Int.MAX_VALUE else it } },
             )
     }
 
@@ -98,7 +101,7 @@ internal fun AddCurrencyDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        val dialogShape = RoundedCornerShape(6.dp)
+        val dialogShape = RectangleShape
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
@@ -116,15 +119,15 @@ internal fun AddCurrencyDialog(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "添加币种",
+                    text = title,
                     style = MaterialTheme.typography.titleMedium,
                     color = colors.textPrimary,
                     modifier = Modifier.weight(1f),
                 )
-                val closeShape = RoundedCornerShape(4.dp)
+                val closeShape = RectangleShape
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(44.dp)
                         .clip(closeShape)
                         .background(colors.canvas)
                         .border(1.dp, colors.borderSubtle, closeShape)
@@ -143,7 +146,7 @@ internal fun AddCurrencyDialog(
             HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
 
             // Search bar
-            val inputShape = RoundedCornerShape(4.dp)
+            val inputShape = RectangleShape
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -282,11 +285,11 @@ internal fun AddCurrencyDialog(
                                         bg = colors.warningBg,
                                     )
                                 }
-                                else -> {
+                                preferred == null -> {
                                     Icon(
                                         imageVector = RhineIcons.Add,
                                         contentDescription = "添加 ${item.code}",
-                                        tint = colors.accent,
+                                        tint = colors.accentText,
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -310,7 +313,7 @@ private fun StatusTag(
     fg: androidx.compose.ui.graphics.Color,
     bg: androidx.compose.ui.graphics.Color,
 ) {
-    val shape = RoundedCornerShape(4.dp)
+    val shape = RectangleShape
     Box(
         modifier = Modifier
             .clip(shape)

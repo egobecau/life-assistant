@@ -1,5 +1,8 @@
 package com.egobecau.lifeassistant.feature.currency
 
+import com.egobecau.lifeassistant.core.settlement.FeeLine
+import com.egobecau.lifeassistant.core.settlement.FeeRowUi
+
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 data class CurrencyItem(
@@ -30,6 +33,9 @@ data class CurrencyUiState(
     val attribution: Boolean = false,
     val refreshing: Boolean = false,
     val refreshMessage: String? = null,
+    val fees: List<FeeRowUi> = emptyList(),
+    val feeIssue: String? = null,
+    val totalWithFees: String? = null, // null = no fees, or incomplete
 )
 
 interface CurrencyActions {
@@ -41,4 +47,8 @@ interface CurrencyActions {
     fun move(code: String, delta: Int)
     fun refresh()
     fun setTheme(theme: ThemeMode)
+    fun applyTemplate(template: String, options: Map<String, String>)
+    fun updateFee(fee: FeeLine) // Adds the fee when its id is new.
+    fun removeFee(feeId: String)
+    fun resetFee(feeId: String)
 }

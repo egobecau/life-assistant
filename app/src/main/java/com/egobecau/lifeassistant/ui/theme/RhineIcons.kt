@@ -337,4 +337,50 @@ object RhineIcons {
             }
         }
     }
+
+    /** Plus over minus, split by a slash: fees and refunds. */
+    val Fee: ImageVector by lazy {
+        strokeIcon("Fee") {
+            path(stroke = ink, strokeLineWidth = 1.8f, strokeLineCap = StrokeCap.Square) {
+                moveTo(6f, 18f)
+                lineTo(18f, 6f)
+                moveTo(5f, 8f)
+                horizontalLineTo(11f)
+                moveTo(8f, 5f)
+                verticalLineTo(11f)
+                moveTo(13f, 17f)
+                horizontalLineTo(19f)
+            }
+        }
+    }
+
+    val Receipt: ImageVector by lazy {
+        strokeIcon("Receipt") {
+            path(stroke = ink, strokeLineWidth = 1.8f, strokeLineJoin = StrokeJoin.Miter) {
+                moveTo(6f, 3f)
+                horizontalLineTo(18f)
+                verticalLineTo(21f)
+                lineTo(15f, 19f)
+                lineTo(12f, 21f)
+                lineTo(9f, 19f)
+                lineTo(6f, 21f)
+                close()
+                moveTo(9f, 8f)
+                horizontalLineTo(15f)
+                moveTo(9f, 12f)
+                horizontalLineTo(15f)
+            }
+        }
+    }
+
+    val More: ImageVector by lazy {
+        strokeIcon("More") {
+            path(stroke = ink, strokeLineWidth = 3f, strokeLineCap = StrokeCap.Square) {
+                for (x in listOf(5f, 12f, 19f)) {
+                    moveTo(x, 12f)
+                    horizontalLineTo(x + 0.01f)
+                }
+            }
+        }
+    }
 }

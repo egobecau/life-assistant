@@ -28,6 +28,11 @@ val RhineLightDangerBg = Color(0xFFF9E9E7)
 val RhineLightInfo = Color(0xFF2A5684)
 val RhineLightInfoBg = Color(0xFFEAF0F7)
 
+val RhineLightAccentText = Color(0xFFB9521A)
+val RhineLightSlab = Color(0xFF181816)
+val RhineLightOnSlab = Color(0xFFF6F5F0)
+val RhineLightOnSlabMuted = Color(0xFFAAA699)
+
 // Dark Mode — Warm Obsidian
 val RhineDarkCanvas = Color(0xFF171715)
 val RhineDarkSurface = Color(0xFF1F1F1C)
@@ -51,6 +56,15 @@ val RhineDarkDanger = Color(0xFFE5736B)
 val RhineDarkDangerBg = Color(0x2EB83A32)
 val RhineDarkInfo = Color(0xFF7AAEE0)
 val RhineDarkInfoBg = Color(0x332B5C8F)
+val RhineDarkAccentText = Color(0xFFE98A52)
+val RhineDarkSlab = Color(0xFF34322B)
+val RhineDarkOnSlab = Color(0xFFF6F5F0)
+val RhineDarkOnSlabMuted = Color(0xFFB5B1A5)
+
+// Shared by both modes
+val RhineSlabAccent = Color(0xFFEE8A50)
+val RhineSlabNeutral = Color(0xFF8A867A)
+val RhineOnAccent = Color(0xFF1B0D05)
 
 @Immutable
 data class RhineColors(
@@ -77,6 +91,13 @@ data class RhineColors(
     val dangerBg: Color,
     val info: Color,
     val infoBg: Color,
+    val accentText: Color, // Accent dark or light enough for small text.
+    val slab: Color, // Inverted block behind the entered amount and the total.
+    val onSlab: Color,
+    val onSlabMuted: Color,
+    val slabAccent: Color = RhineSlabAccent,
+    val slabNeutral: Color = RhineSlabNeutral,
+    val onAccent: Color = RhineOnAccent,
 )
 
 val LightRhineColors = RhineColors(
@@ -103,6 +124,10 @@ val LightRhineColors = RhineColors(
     dangerBg = RhineLightDangerBg,
     info = RhineLightInfo,
     infoBg = RhineLightInfoBg,
+    accentText = RhineLightAccentText,
+    slab = RhineLightSlab,
+    onSlab = RhineLightOnSlab,
+    onSlabMuted = RhineLightOnSlabMuted,
 )
 
 val DarkRhineColors = RhineColors(
@@ -129,6 +154,10 @@ val DarkRhineColors = RhineColors(
     dangerBg = RhineDarkDangerBg,
     info = RhineDarkInfo,
     infoBg = RhineDarkInfoBg,
+    accentText = RhineDarkAccentText,
+    slab = RhineDarkSlab,
+    onSlab = RhineDarkOnSlab,
+    onSlabMuted = RhineDarkOnSlabMuted,
 )
 
 val LocalRhineColors = staticCompositionLocalOf { LightRhineColors }

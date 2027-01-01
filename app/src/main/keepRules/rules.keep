@@ -10,3 +10,10 @@
 #-keepclassmembers class fqcn.of.javascript.interface.for.webview {
 #   public *;
 #}
+
+# R8 only shrinks the library packages listed in build.gradle.kts. In that mode it moved parts of
+# Kotlin's multi-file facades (SequencesKt, StringsKt) to another package while their package-private
+# superclasses stayed behind, and the app crashed at startup with IllegalAccessError.
+# Keeping the original names keeps each facade and its parts in one package.
+-keepnames class kotlin.**Kt
+-keepnames class kotlin.**Kt__*

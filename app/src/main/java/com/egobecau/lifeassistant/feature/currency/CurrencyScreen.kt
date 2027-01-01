@@ -2,24 +2,21 @@ package com.egobecau.lifeassistant.feature.currency
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,349 +27,494 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.egobecau.lifeassistant.feature.common.ActionButton
+import com.egobecau.lifeassistant.feature.common.IconAction
+import com.egobecau.lifeassistant.feature.common.Keypad
+import com.egobecau.lifeassistant.feature.common.NoticeBanner
+import com.egobecau.lifeassistant.feature.common.NumberText
+import com.egobecau.lifeassistant.feature.fees.FeeSheet
 import com.egobecau.lifeassistant.ui.theme.RhineIcons
 import com.egobecau.lifeassistant.ui.theme.RhineTextStyles
 import com.egobecau.lifeassistant.ui.theme.RhineTheme
+import com.egobecau.lifeassistant.ui.theme.SlabBottomShape
 
 internal const val EXCHANGE_RATE_API_URL = "https://www.exchangerate-api.com"
 
-private val EXPRESSION_OPERATOR_REGEX = Regex("[+\\-×÷*/]")
-
-/**
- * Strips display formatting (thousands separators, spaces, currency symbols)
- * so long-press copies only the clean numeric value.
- */
+/** Copies only the plain number, without thousands separators or symbols. */
 internal fun extractCopyableAmount(displayAmount: String): String? {
     val trimmed = displayAmount.trim()
-    if (trimmed.isEmpty() || trimmed == "—" || trimmed == "-") return null
-    val cleaned = buildString {
-        for ((index, ch) in trimmed.withIndex()) {
-            when {
-                ch.isDigit() || ch == '.' -> append(ch)
-                ch == '-' && index == 0 -> append(ch)
-            }
-        }
-    }
-    return cleaned.takeIf { it.isNotEmpty() && it != "-" && it != "." }
+    val sign = if (trimmed.startsWith("-") || trimmed.startsWith("−")) "-" else ""
+    val digits = trimmed.filter { it.isDigit() || it == '.' }
+    return if (digits.any(Char::isDigit)) sign + digits else null
 }
 
-private fun hasActiveOperator(expression: String): Boolean {
-    if (expression.length <= 1) return false
-    return EXPRESSION_OPERATOR_REGEX.containsMatchIn(expression.drop(1))
+internal fun Context.copyToClipboard(label: String, text: String) {
+    getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
 }
+
+private fun hasOperator(expression: String) = expression.drop(1).any { it in "+-×÷" }
 
 @Composable
 internal fun CurrencyScreen(
     state: CurrencyUiState,
     actions: CurrencyActions,
     editMode: Boolean,
-    keyboardExpanded: Boolean,
-    copyNotice: String?,
-    onToggleEditMode: () -> Unit,
-    onOpenAddDialog: () -> Unit,
-    onSetKeyboardExpanded: (Boolean) -> Unit,
-    onCopied: (String) -> Unit,
+    keypadOpen: Boolean,
+    notice: String?,
+    onEditMode: (Boolean) -> Unit,
+    onAddCurrency: () -> Unit,
+    onKeypadOpen: (Boolean) -> Unit,
+    onAddToSettlement: () -> Unit,
+    onNotice: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 600.dp || maxWidth > maxHeight
-        val isShortPortrait = !isWide && maxHeight < 720.dp
-        val isShortLandscape = maxHeight < 420.dp
-        val portraitRowHeight = ((maxHeight - 430.dp) / 5).coerceIn(56.dp, 72.dp)
+    var showFees by rememberSaveable { mutableStateOf(false) }
 
-        if (isWide) {
-            Row(modifier = Modifier.fillMaxSize()) {
-                Column(
-                    modifier = Modifier
-                        .weight(1.15f)
-                        .fillMaxHeight(),
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val fontScale = LocalDensity.current.fontScale
+        val wide = maxWidth >= 600.dp || maxWidth > maxHeight
+        val listWidth = if (wide) maxWidth * 0.55f else maxWidth
+        val columns = ((listWidth - 40.dp) / (140.dp * fontScale.coerceAtLeast(1f))).toInt().coerceIn(1, 4)
+        // Without enough height for a fixed header, the amount scrolls together with the rates.
+        val scrollHeader = maxHeight < 560.dp || fontScale > 1.4f
+        val keyHeight = when {
+            wide -> ((maxHeight - 40.dp) / 5).coerceIn(38.dp, 64.dp)
+            maxHeight < 680.dp -> 40.dp
+            maxHeight < 780.dp -> 46.dp
+            else -> 52.dp
+        }
+
+        val listState = key(scrollHeader, editMode) { rememberLazyListState() }
+        LaunchedEffect(state.expression, state.base, scrollHeader) {
+            // Keep the amount being typed in view.
+            if (scrollHeader && !editMode) listState.animateScrollToItem(0)
+        }
+
+        val list = @Composable { listModifier: Modifier ->
+            Column(listModifier) {
+                // Stays behind the status bar icons even when the header scrolls away.
+                Spacer(Modifier.fillMaxWidth().background(RhineTheme.colors.slab).statusBarsPadding())
+                val header = @Composable {
+                    Header(state, actions, editMode, onEditMode, onAddCurrency, { showFees = true }, onAddToSettlement, onNotice)
+                    Notices(state, notice)
+                }
+                if (!scrollHeader) header()
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    state = listState,
+                    contentPadding = PaddingValues(bottom = 10.dp),
                 ) {
-                    CurrencyTopBar(
-                        state = state,
-                        editMode = editMode,
-                        onRefresh = actions::refresh,
-                        onOpenAdd = onOpenAddDialog,
-                        onToggleEdit = onToggleEditMode,
-                    )
-                    CurrencyMetaStrip(state = state)
-                    CurrencyNoticeBanners(
-                        error = state.error,
-                        refreshMessage = state.refreshMessage,
-                        copyNotice = copyNotice,
-                    )
-                    CurrencyListContent(
-                        state = state,
-                        actions = actions,
-                        editMode = editMode,
-                        rowHeight = 54.dp,
-                        keyboardExpanded = keyboardExpanded,
-                        onSelectBase = { code ->
-                            actions.selectBase(code)
-                            if (!keyboardExpanded) onSetKeyboardExpanded(true)
-                        },
-                        onCopied = onCopied,
-                        onOpenAdd = onOpenAddDialog,
-                        modifier = Modifier.weight(1f),
-                    )
-                    if (!editMode && !keyboardExpanded) {
-                        CollapsedKeypadBar(
-                            baseCode = state.base,
-                            expression = state.expression,
-                            onExpand = { onSetKeyboardExpanded(true) },
-                        )
+                    if (scrollHeader) item(key = "header") { header() }
+                    if (editMode) {
+                        editRows(state, actions)
+                    } else {
+                        rateGrid(state, columns, onSelect = {
+                            actions.selectBase(it)
+                            onKeypadOpen(true)
+                        }, onAddCurrency, onNotice)
                     }
                 }
+                if (!editMode) StatusStrip(state, keypadOpen) { onKeypadOpen(!keypadOpen) }
+            }
+        }
 
-                if (!editMode && keyboardExpanded) {
-                    VerticalDivider(thickness = 1.dp, color = RhineTheme.colors.border)
+        if (wide) {
+            Row(Modifier.fillMaxSize()) {
+                list(Modifier.weight(0.55f).fillMaxHeight())
+                if (keypadOpen && !editMode) {
                     Box(
-                        modifier = Modifier
-                            .weight(0.85f)
-                            .fillMaxHeight()
-                            .background(RhineTheme.colors.canvas),
+                        // Continues the slab, so the status bar icons stay readable on this side too.
+                        modifier = Modifier.weight(0.45f).fillMaxHeight().background(RhineTheme.colors.slab),
                         contentAlignment = Alignment.BottomCenter,
                     ) {
-                        CurrencyKeypad(
-                            baseCode = state.base,
-                            expression = state.expression,
-                            compact = isShortLandscape,
-                            showCollapseBar = true,
-                            onKey = actions::key,
-                            onCollapse = { onSetKeyboardExpanded(false) },
-                        )
+                        Keypad(keyHeight, onKey = actions::key)
                     }
                 }
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                CurrencyTopBar(
-                    state = state,
-                    editMode = editMode,
-                    onRefresh = actions::refresh,
-                    onOpenAdd = onOpenAddDialog,
-                    onToggleEdit = onToggleEditMode,
-                )
-                CurrencyMetaStrip(state = state)
-                CurrencyNoticeBanners(
-                    error = state.error,
-                    refreshMessage = state.refreshMessage,
-                    copyNotice = copyNotice,
-                )
-                CurrencyListContent(
-                    state = state,
-                    actions = actions,
-                    editMode = editMode,
-                    rowHeight = portraitRowHeight,
-                    keyboardExpanded = keyboardExpanded,
-                    onSelectBase = { code ->
-                        actions.selectBase(code)
-                        if (!keyboardExpanded) onSetKeyboardExpanded(true)
-                    },
-                    onCopied = onCopied,
-                    onOpenAdd = onOpenAddDialog,
-                    modifier = Modifier.weight(1f),
-                )
-                if (!editMode) {
-                    if (keyboardExpanded) {
-                        CurrencyKeypad(
-                            baseCode = state.base,
-                            expression = state.expression,
-                            compact = isShortPortrait,
-                            showCollapseBar = true,
-                            onKey = actions::key,
-                            onCollapse = { onSetKeyboardExpanded(false) },
-                        )
-                    } else {
-                        CollapsedKeypadBar(
-                            baseCode = state.base,
-                            expression = state.expression,
-                            onExpand = { onSetKeyboardExpanded(true) },
-                        )
-                    }
-                }
+            Column(Modifier.fillMaxSize()) {
+                list(Modifier.weight(1f))
+                if (keypadOpen && !editMode) Keypad(keyHeight, onKey = actions::key)
             }
         }
     }
-}
 
-@Composable
-private fun CurrencyTopBar(
-    state: CurrencyUiState,
-    editMode: Boolean,
-    onRefresh: () -> Unit,
-    onOpenAdd: () -> Unit,
-    onToggleEdit: () -> Unit,
-) {
-    val colors = RhineTheme.colors
-    val statusDotColor = when {
-        state.refreshing -> colors.accent
-        state.error != null -> colors.danger
-        state.cached || state.source.contains("内置") || state.refreshMessage != null -> colors.warning
-        state.source.isNotBlank() -> colors.success
-        else -> colors.textMuted
-    }
-
-    val spin = if (state.refreshing) {
-        val transition = rememberInfiniteTransition(label = "refresh-spin")
-        transition.animateFloat(
-            initialValue = 0f,
-            targetValue = 360f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(durationMillis = 900, easing = LinearEasing),
-                repeatMode = RepeatMode.Restart,
-            ),
-            label = "refresh-angle",
-        ).value
-    } else {
-        0f
-    }
-
-    Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .padding(horizontal = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(statusDotColor),
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (editMode) "编辑币种列表" else "汇率换算",
-                style = MaterialTheme.typography.titleLarge,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-
-            if (!editMode) {
-                TopBarIconButton(
-                    icon = RhineIcons.Refresh,
-                    contentDesc = "刷新汇率",
-                    enabled = !state.refreshing,
-                    tint = if (state.refreshing) colors.accent else colors.textSecondary,
-                    iconModifier = Modifier.rotate(spin),
-                    onClick = onRefresh,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                TopBarIconButton(
-                    icon = RhineIcons.Add,
-                    contentDesc = "添加币种",
-                    enabled = true,
-                    tint = colors.textPrimary,
-                    onClick = onOpenAdd,
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                TopBarIconButton(
-                    icon = RhineIcons.EditList,
-                    contentDesc = "编辑排序与删除",
-                    enabled = state.rows.isNotEmpty(),
-                    tint = colors.textPrimary,
-                    onClick = onToggleEdit,
-                )
-            } else {
-                val doneShape = RoundedCornerShape(4.dp)
-                Row(
-                    modifier = Modifier
-                        .clip(doneShape)
-                        .background(colors.primaryAction)
-                        .clickable(role = Role.Button, onClick = onToggleEdit)
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = RhineIcons.Check,
-                        contentDescription = null,
-                        tint = colors.onPrimaryAction,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "完成",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onPrimaryAction,
-                    )
-                }
-            }
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-    }
-}
-
-@Composable
-private fun TopBarIconButton(
-    icon: ImageVector,
-    contentDesc: String,
-    enabled: Boolean,
-    tint: Color,
-    iconModifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
-    val colors = RhineTheme.colors
-    val shape = RoundedCornerShape(4.dp)
-    Box(
-        modifier = Modifier
-            .size(38.dp)
-            .clip(shape)
-            .background(colors.canvas)
-            .border(1.dp, colors.borderSubtle, shape)
-            .alpha(if (enabled) 1f else 0.45f)
-            .semantics { contentDescription = contentDesc }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = iconModifier.size(17.dp),
+    if (showFees) {
+        FeeSheet(
+            code = state.base,
+            currencies = state.rows.filter { it.currency.available }.map { it.currency.code },
+            fees = state.fees,
+            total = state.totalWithFees,
+            issue = state.feeIssue,
+            onApply = actions::applyTemplate,
+            onUpdate = actions::updateFee,
+            onRemove = actions::removeFee,
+            onReset = actions::resetFee,
+            onDismiss = { showFees = false },
+            onAddToSettlement = {
+                showFees = false
+                onAddToSettlement()
+            },
         )
     }
 }
 
 @Composable
-private fun CurrencyMetaStrip(state: CurrencyUiState) {
+private fun Header(
+    state: CurrencyUiState,
+    actions: CurrencyActions,
+    editMode: Boolean,
+    onEditMode: (Boolean) -> Unit,
+    onAddCurrency: () -> Unit,
+    onOpenFees: () -> Unit,
+    onAddToSettlement: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val colors = RhineTheme.colors
+    Column(Modifier.fillMaxWidth().background(colors.slab, SlabBottomShape)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = if (editMode) "编辑币种" else "汇率换算",
+                style = MaterialTheme.typography.titleLarge,
+                color = colors.onSlab,
+                modifier = Modifier.weight(1f).padding(vertical = 12.dp),
+            )
+            if (editMode) {
+                IconAction(RhineIcons.Add, "添加币种", colors.onSlab, onClick = onAddCurrency)
+                IconAction(RhineIcons.Check, "完成编辑", colors.slabAccent) { onEditMode(false) }
+            } else {
+                IconAction(
+                    icon = RhineIcons.Refresh,
+                    description = if (state.refreshing) "正在更新汇率" else "刷新汇率",
+                    tint = if (state.refreshing) colors.slabAccent else colors.onSlab,
+                    iconModifier = Modifier.rotate(if (state.refreshing) refreshAngle() else 0f),
+                    enabled = !state.refreshing,
+                    onClick = actions::refresh,
+                )
+                IconAction(RhineIcons.Add, "添加币种", colors.onSlab, onClick = onAddCurrency)
+                IconAction(
+                    icon = RhineIcons.EditList,
+                    description = "编辑排序与删除",
+                    tint = colors.onSlab,
+                    enabled = state.rows.isNotEmpty(),
+                ) { onEditMode(true) }
+            }
+        }
+        if (editMode) {
+            Spacer(Modifier.height(16.dp))
+            return@Column
+        }
+
+        val base = state.rows.find { it.currency.code == state.base }
+        if (base == null) {
+            Text(
+                text = if (state.refreshing) "正在加载汇率…" else "还没有可用的币种",
+                style = MaterialTheme.typography.bodyLarge,
+                color = colors.onSlabMuted,
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 32.dp),
+            )
+            return@Column
+        }
+        Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp)) {
+            BaseAmount(state, base, onNotice)
+            if (state.fees.isNotEmpty()) FeeSummary(state, onOpenFees)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
+                SlabAction(RhineIcons.Fee, if (state.fees.isEmpty()) "加费用" else "改费用", onOpenFees)
+                SlabAction(RhineIcons.Receipt, "加入结算", onAddToSettlement)
+            }
+        }
+    }
+}
+
+@Composable
+private fun refreshAngle(): Float {
+    val angle by rememberInfiniteTransition(label = "refresh").animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Restart),
+        label = "angle",
+    )
+    return angle
+}
+
+@Composable
+private fun BaseAmount(state: CurrencyUiState, base: CurrencyRow, onNotice: (String) -> Unit) {
+    val colors = RhineTheme.colors
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val currency = base.currency
+    val calculating = hasOperator(state.expression)
+    val unfinished = base.amount == "—"
+
+    Row(verticalAlignment = Alignment.Bottom) {
+        Text(currency.code, style = RhineTextStyles.slabCode, color = colors.slabAccent)
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = currency.name,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSlabMuted,
+            maxLines = 1,
+            modifier = Modifier.padding(bottom = 2.dp),
+        )
+        if (calculating && !unfinished) {
+            Text(
+                text = state.expression,
+                style = RhineTextStyles.expression,
+                color = colors.onSlabMuted,
+                maxLines = 1,
+                overflow = TextOverflow.StartEllipsis,
+                modifier = Modifier.weight(1f).padding(start = 12.dp, bottom = 1.dp),
+            )
+        }
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .combinedClickable(
+                onClickLabel = null,
+                onLongClickLabel = "复制金额",
+                onLongClick = {
+                    extractCopyableAmount(base.amount)?.let {
+                        context.copyToClipboard(currency.code, it)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onNotice("已复制 ${currency.code} $it")
+                    }
+                },
+                onClick = {},
+            )
+            .semantics { contentDescription = "${currency.name} ${if (unfinished) state.expression else base.amount}" },
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        NumberText(
+            text = if (unfinished) state.expression else base.amount,
+            style = RhineTextStyles.hero,
+            color = colors.onSlab,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        // The caret shows that the next digit is appended instead of starting over.
+        if (!state.overwrite) {
+            Spacer(Modifier.width(5.dp))
+            Box(Modifier.size(3.dp, 40.dp).background(colors.slabAccent))
+        }
+    }
+}
+
+@Composable
+private fun FeeSummary(state: CurrencyUiState, onOpenFees: () -> Unit) {
+    val colors = RhineTheme.colors
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 40.dp)
+            .clickable(role = Role.Button, onClickLabel = "查看费用", onClick = onOpenFees),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (state.totalWithFees != null) {
+            Text("含费用", style = MaterialTheme.typography.bodyMedium, color = colors.onSlabMuted)
+            Spacer(Modifier.width(8.dp))
+            NumberText(state.totalWithFees, RhineTextStyles.rowAmount, colors.onSlab, Modifier.weight(1f, fill = false))
+            Spacer(Modifier.width(6.dp))
+            Text(state.base, style = RhineTextStyles.meta, color = colors.onSlabMuted)
+        } else {
+            Text(
+                text = state.feeIssue ?: "费用还没填完",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.slabAccent,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SlabAction(icon: ImageVector, label: String, onClick: () -> Unit) {
+    val colors = RhineTheme.colors
+    Row(
+        modifier = Modifier.heightIn(min = 46.dp).clickable(role = Role.Button, onClick = onClick).padding(end = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(icon, contentDescription = null, tint = colors.slabAccent, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(label, style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp), color = colors.onSlab)
+    }
+}
+
+@Composable
+private fun Notices(state: CurrencyUiState, notice: String?) {
+    val colors = RhineTheme.colors
+    state.error?.let { NoticeBanner(it, colors.danger, colors.dangerBg) }
+    state.refreshMessage?.let { NoticeBanner(it, colors.warning, colors.warningBg) }
+    notice?.let { NoticeBanner(it, colors.success, colors.successBg) }
+}
+
+private fun LazyListScope.rateGrid(
+    state: CurrencyUiState,
+    columns: Int,
+    onSelect: (String) -> Unit,
+    onAddCurrency: () -> Unit,
+    onNotice: (String) -> Unit,
+) {
+    val others = state.rows.filter { it.currency.code != state.base }
+    if (others.isEmpty()) {
+        item(key = "empty") {
+            Column(Modifier.padding(20.dp)) {
+                ActionButton("添加币种", icon = RhineIcons.Add, onClick = onAddCurrency)
+            }
+        }
+        return
+    }
+    item(key = "grid-top") { Spacer(Modifier.height(12.dp)) }
+    val rows = others.chunked(columns)
+    items(rows.size, key = { rows[it].first().currency.code }) { index ->
+        Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+            rows[index].forEachIndexed { column, row ->
+                RateCell(row, index == 0, column == 0, { onSelect(row.currency.code) }, onNotice, Modifier.weight(1f))
+            }
+            val spare = columns - rows[index].size
+            if (spare > 0) Spacer(Modifier.weight(spare.toFloat()))
+        }
+    }
+}
+
+@Composable
+private fun RateCell(
+    row: CurrencyRow,
+    top: Boolean,
+    left: Boolean,
+    onSelect: () -> Unit,
+    onNotice: (String) -> Unit,
+    modifier: Modifier,
+) {
+    val colors = RhineTheme.colors
+    val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
+    val currency = row.currency
+    val line = colors.border
+    Column(
+        modifier = modifier
+            .background(colors.surface)
+            .drawBehind {
+                val width = 1.dp.toPx()
+                val half = width / 2
+                drawLine(line, Offset(0f, size.height - half), Offset(size.width, size.height - half), width)
+                drawLine(line, Offset(size.width - half, 0f), Offset(size.width - half, size.height), width)
+                if (top) drawLine(line, Offset(0f, half), Offset(size.width, half), width)
+                if (left) drawLine(line, Offset(half, 0f), Offset(half, size.height), width)
+            }
+            .combinedClickable(
+                enabled = currency.available,
+                role = Role.Button,
+                onClickLabel = "设为输入币种",
+                onLongClickLabel = "复制金额",
+                onLongClick = {
+                    extractCopyableAmount(row.amount)?.let {
+                        context.copyToClipboard(currency.code, it)
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        onNotice("已复制 ${currency.code} $it")
+                    }
+                },
+                onClick = onSelect,
+            )
+            .padding(horizontal = 12.dp, vertical = 8.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(currency.code, style = RhineTextStyles.currencyCode, color = colors.textPrimary, maxLines = 1)
+            Text(
+                text = currency.name,
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textSecondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                modifier = Modifier.weight(1f).padding(start = 8.dp),
+            )
+        }
+        NumberText(
+            text = if (currency.available) row.amount else "—",
+            style = RhineTextStyles.cellAmount,
+            color = if (currency.available) colors.textPrimary else colors.textMuted,
+        )
+        Text(
+            text = if (currency.available) row.unitRate else "暂无汇率",
+            style = RhineTextStyles.meta,
+            color = if (currency.available) colors.textSecondary else colors.warning,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun LazyListScope.editRows(state: CurrencyUiState, actions: CurrencyActions) {
+    val available = state.rows.count { it.currency.available }
+    itemsIndexed(state.rows, key = { _, row -> row.currency.code }) { index, row ->
+        val colors = RhineTheme.colors
+        val code = row.currency.code
+        Column(Modifier.animateItem().padding(horizontal = 20.dp)) {
+            Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(code, style = RhineTextStyles.slabCode, color = colors.textPrimary)
+                    Text(row.currency.name, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                }
+                IconAction(RhineIcons.ChevronUp, "上移 $code", colors.textPrimary, enabled = index > 0) {
+                    actions.move(code, -1)
+                }
+                IconAction(RhineIcons.ChevronDown, "下移 $code", colors.textPrimary, enabled = index < state.rows.lastIndex) {
+                    actions.move(code, 1)
+                }
+                IconAction(
+                    icon = RhineIcons.Delete,
+                    description = "删除 $code",
+                    tint = colors.danger,
+                    enabled = state.rows.size > 1 && (!row.currency.available || available > 1),
+                ) { actions.remove(code) }
+            }
+            HorizontalDivider(thickness = 1.dp, color = colors.border)
+        }
+    }
+}
+
+@Composable
+private fun StatusStrip(state: CurrencyUiState, keypadOpen: Boolean, onToggleKeypad: () -> Unit) {
     val colors = RhineTheme.colors
     val uriHandler = LocalUriHandler.current
     val status = when {
@@ -381,472 +523,34 @@ private fun CurrencyMetaStrip(state: CurrencyUiState) {
         state.cached -> "缓存汇率"
         else -> "参考汇率"
     }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.canvas),
-    ) {
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         FlowRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 7.dp),
+            modifier = Modifier.weight(1f),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = listOf(status, state.date).filter { it.isNotBlank() }.joinToString(" · "),
-                modifier = Modifier.padding(end = 8.dp),
+                text = "$status ${state.date}".trim(),
                 style = RhineTextStyles.meta,
-                color = colors.textMuted,
+                color = if (state.cached || state.source.contains("内置")) colors.warning else colors.textSecondary,
+                modifier = Modifier.padding(end = 10.dp),
             )
             if (state.attribution) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(3.dp))
-                        .clickable(role = Role.Button) {
-                            runCatching { uriHandler.openUri(EXCHANGE_RATE_API_URL) }
-                        }
-                        .padding(horizontal = 2.dp, vertical = 1.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "Rates By Exchange Rate API",
-                        style = RhineTextStyles.meta.copy(
-                            fontSize = 10.sp,
-                            textDecoration = TextDecoration.Underline,
-                        ),
-                        color = colors.info,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(modifier = Modifier.width(3.dp))
-                    Icon(
-                        imageVector = RhineIcons.ExternalLink,
-                        contentDescription = "打开 Exchange Rate API",
-                        tint = colors.info,
-                        modifier = Modifier.size(11.dp),
-                    )
-                }
-            }
-        }
-        HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-    }
-}
-
-@Composable
-private fun CurrencyNoticeBanners(
-    error: String?,
-    refreshMessage: String?,
-    copyNotice: String?,
-) {
-    val colors = RhineTheme.colors
-    if (!error.isNullOrBlank()) {
-        NoticeBanner(text = error, foreground = colors.danger, background = colors.dangerBg)
-    }
-    if (!refreshMessage.isNullOrBlank()) {
-        NoticeBanner(text = refreshMessage, foreground = colors.warning, background = colors.warningBg)
-    }
-    if (!copyNotice.isNullOrBlank()) {
-        NoticeBanner(text = copyNotice, foreground = colors.success, background = colors.successBg)
-    }
-}
-
-@Composable
-private fun NoticeBanner(
-    text: String,
-    foreground: Color,
-    background: Color,
-) {
-    Column(modifier = Modifier.fillMaxWidth().background(background)) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodySmall,
-            color = foreground,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 5.dp),
-        )
-        HorizontalDivider(thickness = 1.dp, color = foreground.copy(alpha = 0.22f))
-    }
-}
-
-@Composable
-private fun CurrencyListContent(
-    state: CurrencyUiState,
-    actions: CurrencyActions,
-    editMode: Boolean,
-    rowHeight: Dp,
-    keyboardExpanded: Boolean,
-    onSelectBase: (String) -> Unit,
-    onCopied: (String) -> Unit,
-    onOpenAdd: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val colors = RhineTheme.colors
-    if (state.rows.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center,
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
                 Text(
-                    text = if (state.refreshing) "正在加载汇率数据…" else "暂无已选币种",
-                    style = MaterialTheme.typography.titleMedium,
+                    text = "Rates By Exchange Rate API",
+                    style = RhineTextStyles.meta.copy(textDecoration = TextDecoration.Underline),
                     color = colors.textSecondary,
-                )
-                val btnShape = RoundedCornerShape(4.dp)
-                Row(
                     modifier = Modifier
-                        .clip(btnShape)
-                        .background(colors.primaryAction)
-                        .clickable(role = Role.Button, onClick = onOpenAdd)
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = RhineIcons.Add,
-                        contentDescription = null,
-                        tint = colors.onPrimaryAction,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "添加币种",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = colors.onPrimaryAction,
-                    )
-                }
+                        .clickable(role = Role.Button) { runCatching { uriHandler.openUri(EXCHANGE_RATE_API_URL) } }
+                        .padding(vertical = 6.dp),
+                )
             }
         }
-        return
-    }
-
-    val availableCount = state.rows.count { it.currency.available }
-    val listState = rememberLazyListState()
-    LaunchedEffect(state.base, keyboardExpanded, editMode) {
-        if (!keyboardExpanded || editMode) return@LaunchedEffect
-        val index = state.rows.indexOfFirst { it.currency.code == state.base }
-        val layout = listState.layoutInfo
-        val selected = layout.visibleItemsInfo.firstOrNull { it.index == index }
-        if (index >= 0 && (selected == null || selected.offset < 0 ||
-                selected.offset + selected.size > layout.viewportEndOffset)) {
-            listState.scrollToItem(index)
-        }
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier.fillMaxWidth(),
-        contentPadding = PaddingValues(vertical = 4.dp),
-    ) {
-        itemsIndexed(
-            items = state.rows,
-            key = { _, row -> row.currency.code },
-        ) { index, row ->
-            val isBase = row.currency.code == state.base
-            val canDelete = state.rows.size > 1 && (!row.currency.available || availableCount > 1)
-            CurrencyRowItem(
-                row = row,
-                isBase = isBase,
-                expression = state.expression,
-                overwrite = state.overwrite,
-                editMode = editMode,
-                rowHeight = rowHeight,
-                canMoveUp = index > 0,
-                canMoveDown = index < state.rows.lastIndex,
-                canDelete = canDelete,
-                onSelect = { onSelectBase(row.currency.code) },
-                onMoveUp = { actions.move(row.currency.code, -1) },
-                onMoveDown = { actions.move(row.currency.code, 1) },
-                onRemove = { actions.remove(row.currency.code) },
-                onCopied = onCopied,
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalFoundationApi::class)
-@Composable
-private fun CurrencyRowItem(
-    row: CurrencyRow,
-    isBase: Boolean,
-    expression: String,
-    overwrite: Boolean,
-    editMode: Boolean,
-    rowHeight: Dp,
-    canMoveUp: Boolean,
-    canMoveDown: Boolean,
-    canDelete: Boolean,
-    onSelect: () -> Unit,
-    onMoveUp: () -> Unit,
-    onMoveDown: () -> Unit,
-    onRemove: () -> Unit,
-    onCopied: (String) -> Unit,
-) {
-    val colors = RhineTheme.colors
-    val context = LocalContext.current
-    val haptic = LocalHapticFeedback.current
-    val available = row.currency.available
-    val interactive = !editMode && available
-
-    val rowBg = when {
-        isBase && available -> colors.surface
-        else -> colors.canvas
-    }
-    val showExpression = isBase && available && hasActiveOperator(expression)
-
-    val rowDescription = buildString {
-        append("${row.currency.code} ${row.currency.name}")
-        if (!available) {
-            append(" 暂无汇率")
-        } else {
-            append(" ${row.amount}")
-            if (isBase) append(" 当前基准币种")
-        }
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 10.dp, vertical = 2.dp),
-    ) {
-        val cardShape = RoundedCornerShape(6.dp)
-        val borderColor = when {
-            isBase && available -> colors.accent.copy(alpha = 0.65f)
-            else -> colors.borderSubtle
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
-                .heightIn(min = rowHeight)
-                .clip(cardShape)
-                .background(rowBg)
-                .border(1.dp, borderColor, cardShape)
-                .alpha(if (available || editMode) 1f else 0.52f)
-                .semantics { contentDescription = rowDescription }
-                .then(
-                    if (interactive) {
-                        Modifier.combinedClickable(
-                            role = Role.Button,
-                            onClick = onSelect,
-                            onLongClick = {
-                                val clean = extractCopyableAmount(row.amount)
-                                if (clean != null) {
-                                    val cm = context.getSystemService(ClipboardManager::class.java)
-                                    cm?.setPrimaryClip(
-                                        ClipData.newPlainText(row.currency.code, clean),
-                                    )
-                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                    onCopied("已复制 ${row.currency.code} $clean")
-                                }
-                            },
-                        )
-                    } else {
-                        Modifier
-                    },
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            // Signature 3dp terracotta left accent bar for the active base currency
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .fillMaxHeight()
-                    .background(if (isBase && available) colors.accent else Color.Transparent),
-            )
-
-            val symbol = row.currency.symbol
-            val amountText = if (symbol.isNotBlank() && row.amount != "—") {
-                "$symbol ${row.amount}"
-            } else row.amount
-            val stacked = !editMode && available && amountText.length > 16
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 10.dp, end = 12.dp, top = 5.dp, bottom = 5.dp),
-                horizontalAlignment = Alignment.End,
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    // Flag + Code + Chinese Name + Unit Rate
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.Center,
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            if (row.currency.flag.isNotBlank()) {
-                                Text(
-                                    text = row.currency.flag,
-                                    fontSize = 16.sp,
-                                    maxLines = 1,
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = row.currency.code,
-                                style = RhineTextStyles.currencyCode,
-                                color = if (isBase && available) colors.accent else colors.textPrimary,
-                                maxLines = 1,
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = row.currency.name,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = colors.textSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                        }
-                        if (!editMode) {
-                            Spacer(modifier = Modifier.height(2.dp))
-                            val subtitle = when {
-                                !available -> "当前数据源无此币种"
-                                row.unitRate.isNotBlank() -> row.unitRate
-                                isBase -> "基准币种"
-                                else -> ""
-                            }
-                            if (subtitle.isNotBlank()) {
-                                Text(
-                                    text = subtitle,
-                                    style = RhineTextStyles.unitRate,
-                                    color = if (!available) colors.warning else colors.textMuted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.width(8.dp))
-
-                    if (editMode) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            EditRowIconButton(
-                                icon = RhineIcons.ChevronUp,
-                                contentDesc = "上移 ${row.currency.code}",
-                                enabled = canMoveUp,
-                                tint = colors.textPrimary,
-                                onClick = onMoveUp,
-                            )
-                            EditRowIconButton(
-                                icon = RhineIcons.ChevronDown,
-                                contentDesc = "下移 ${row.currency.code}",
-                                enabled = canMoveDown,
-                                tint = colors.textPrimary,
-                                onClick = onMoveDown,
-                            )
-                            EditRowIconButton(
-                                icon = RhineIcons.Delete,
-                                contentDesc = "删除 ${row.currency.code}",
-                                enabled = canDelete,
-                                tint = colors.danger,
-                                onClick = onRemove,
-                            )
-                        }
-                    } else if (!available) {
-                        Text(
-                            text = "暂无汇率",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = colors.textMuted,
-                            maxLines = 1,
-                        )
-                    } else if (!stacked) {
-                        AmountLabel(amountText, isBase, overwrite, if (showExpression) expression else null)
-                    }
-                }
-                if (stacked) {
-                    AmountLabel(amountText, isBase, overwrite, if (showExpression) expression else null)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun AmountLabel(
-    amount: String,
-    isBase: Boolean,
-    overwrite: Boolean,
-    expression: String?,
-) {
-    val colors = RhineTheme.colors
-    val highlighted = isBase && overwrite
-    val normalStyle = if (isBase) RhineTextStyles.amountActive else RhineTextStyles.amountSecondary
-    val amountStyle = when {
-        amount.length > 34 -> normalStyle.copy(fontSize = 13.sp)
-        amount.length > 12 -> normalStyle.copy(fontSize = if (isBase) 16.sp else 15.sp)
-        else -> normalStyle
-    }
-    Column(horizontalAlignment = Alignment.End) {
-        if (expression != null) {
-            Text(
-                text = expression,
-                modifier = Modifier.widthIn(max = 170.dp),
-                style = RhineTextStyles.expression,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
-            )
-        }
-        val background = if (highlighted) {
-            Modifier.clip(RoundedCornerShape(4.dp))
-                .background(colors.accentSoft)
-                .padding(horizontal = 6.dp, vertical = 1.dp)
-        } else Modifier
-        Column(modifier = background, horizontalAlignment = Alignment.End) {
-            Text(
-                text = amount,
-                style = amountStyle,
-                color = colors.textPrimary,
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                maxLines = 1,
-                softWrap = false,
-            )
-            if (highlighted) {
-                Box(modifier = Modifier.width(44.dp).height(1.5.dp).background(colors.accent))
-            }
-        }
-    }
-}
-
-@Composable
-private fun EditRowIconButton(
-    icon: ImageVector,
-    contentDesc: String,
-    enabled: Boolean,
-    tint: Color,
-    onClick: () -> Unit,
-) {
-    val colors = RhineTheme.colors
-    val shape = RoundedCornerShape(4.dp)
-    Box(
-        modifier = Modifier
-            .size(32.dp)
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape)
-            .alpha(if (enabled) 1f else 0.3f)
-            .semantics { contentDescription = contentDesc }
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(16.dp),
+        IconAction(
+            icon = if (keypadOpen) RhineIcons.ChevronDown else RhineIcons.Keyboard,
+            description = if (keypadOpen) "收起键盘" else "展开键盘",
+            tint = if (keypadOpen) colors.textSecondary else colors.accentText,
+            onClick = onToggleKeypad,
         )
     }
 }

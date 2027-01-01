@@ -7,6 +7,11 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.viewModelScope
 import com.egobecau.lifeassistant.core.calc.Calculator
+import com.egobecau.lifeassistant.core.settlement.*
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonArray
+import java.time.LocalDate
+import java.util.UUID
 import com.egobecau.lifeassistant.core.data.CurrencyRepository
 import com.egobecau.lifeassistant.core.data.RateSnapshot
 import com.egobecau.lifeassistant.core.data.RateSource
@@ -43,6 +48,27 @@ class CurrencyViewModel(
     private var refreshing = false
     private var message: String? = null
     private var retryAt = 0L
+    private var fees = savedState.get<String>("fees")?.let {
+        SettlementCodec.lines(Json.parseToJsonElement(it).jsonArray)
+    }.orEmpty()
+
+    internal val currentRates get() = snapshot.table.rates
+    internal fun currentItem() = SettlementItem(UUID.randomUUID().toString(), "", settings.base, input.text, fees)
+
+    private fun changeFees(updated: List<FeeLine>) {
+        fees = updated
+        savedState["fees"] = SettlementCodec.fees(updated).toString()
+        if (::snapshot.isInitialized) publish()
+    }
+
+    override fun applyTemplate(template: String, options: Map<String, String>) =
+        changeFees(fees.withTemplate(template, options))
+
+    override fun updateFee(fee: FeeLine) = changeFees(fees.update(fee))
+    override fun removeFee(feeId: String) = changeFees(fees.without(feeId))
+    override fun resetFee(feeId: String) = changeFees(fees.map {
+        if (it.id == feeId) Rules.restore(it, LocalDate.now()) else it
+    })
 
     init {
         viewModelScope.launch {
@@ -230,7 +256,14 @@ class CurrencyViewModel(
             !online || snapshot.cached -> "缓存 · ${snapshot.source.label}"
             else -> snapshot.source.label
         }
+        val result = if (fees.isEmpty()) null else {
+            val sheet = Settlement("", null, base, emptyList(), emptyMap(), snapshot.table.date, 0L, rates)
+            sheet.calculate(currentItem(), LocalDate.now(), format)
+        }
         mutableState.value = CurrencyUiState(
+            fees = result?.rows.orEmpty(),
+            feeIssue = result?.issues?.takeIf { it.isNotEmpty() }?.joinToString("；"),
+            totalWithFees = result?.total?.let { format.amount(base, it) },
             rows = rows,
             catalog = catalog.values.toList(),
             base = base,

@@ -2,9 +2,11 @@ package com.egobecau.lifeassistant.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.sp
+import com.egobecau.lifeassistant.R
 
 val Typography = Typography(
     titleLarge = TextStyle(
@@ -69,71 +71,32 @@ val Typography = Typography(
     ),
 )
 
+/** Barlow covers Latin digits and symbols; Chinese falls back to the system font. */
+val Barlow = FontFamily(
+    Font(R.font.barlow_regular, FontWeight.Normal),
+    Font(R.font.barlow_medium, FontWeight.Medium),
+    Font(R.font.barlow_semibold, FontWeight.SemiBold),
+)
+
+private fun number(size: Int, line: Int, weight: FontWeight, spacing: Double = 0.0) = TextStyle(
+    fontFamily = Barlow,
+    fontWeight = weight,
+    fontSize = size.sp,
+    lineHeight = line.sp,
+    letterSpacing = spacing.sp,
+    fontFeatureSettings = "tnum",
+)
+
 object RhineTextStyles {
-    val currencyCode = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.6.sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val amountActive = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 21.sp,
-        lineHeight = 26.sp,
-        letterSpacing = (-0.3).sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val amountSecondary = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        fontSize = 18.sp,
-        lineHeight = 23.sp,
-        letterSpacing = (-0.2).sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val expression = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val unitRate = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 14.sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val keypadDigit = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Medium,
-        fontSize = 19.sp,
-        lineHeight = 22.sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val keypadOperator = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 22.sp,
-        fontFeatureSettings = "tnum",
-    )
-
-    val meta = TextStyle(
-        fontFamily = FontFamily.Monospace,
-        fontWeight = FontWeight.Normal,
-        fontSize = 11.sp,
-        lineHeight = 15.sp,
-        fontFeatureSettings = "tnum",
-    )
+    val hero = number(64, 68, FontWeight.SemiBold, -0.96)
+    val total = number(46, 52, FontWeight.SemiBold, -0.5)
+    val sheetTotal = number(30, 36, FontWeight.SemiBold)
+    val cellAmount = number(26, 31, FontWeight.SemiBold)
+    val rowAmount = number(21, 26, FontWeight.SemiBold)
+    val feeAmount = number(18, 23, FontWeight.SemiBold)
+    val slabCode = number(20, 25, FontWeight.SemiBold)
+    val currencyCode = number(15, 19, FontWeight.SemiBold)
+    val expression = number(16, 21, FontWeight.Normal)
+    val keypad = number(21, 25, FontWeight.Normal)
+    val meta = number(12, 16, FontWeight.Normal)
 }

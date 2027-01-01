@@ -1,35 +1,45 @@
 package com.egobecau.lifeassistant.feature.toolbox
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.egobecau.lifeassistant.feature.common.ActionButton
+import com.egobecau.lifeassistant.feature.common.RhineDialog
+import com.egobecau.lifeassistant.feature.common.Segment
+import com.egobecau.lifeassistant.feature.common.Segments
 import com.egobecau.lifeassistant.feature.currency.CurrencyActions
 import com.egobecau.lifeassistant.feature.currency.CurrencyUiState
 import com.egobecau.lifeassistant.feature.currency.EXCHANGE_RATE_API_URL
@@ -38,280 +48,133 @@ import com.egobecau.lifeassistant.ui.theme.RhineIcons
 import com.egobecau.lifeassistant.ui.theme.RhineTextStyles
 import com.egobecau.lifeassistant.ui.theme.RhineTheme
 
+private val themes = listOf(ThemeMode.SYSTEM to "跟随系统", ThemeMode.LIGHT to "浅色", ThemeMode.DARK to "深色")
+
 @Composable
 internal fun ToolboxScreen(
     state: CurrencyUiState,
     actions: CurrencyActions,
     onOpenCurrency: () -> Unit,
+    onOpenSettlement: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = RhineTheme.colors
     val uriHandler = LocalUriHandler.current
+    var showLicence by rememberSaveable { mutableStateOf(false) }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(colors.canvas),
-    ) {
-        // Compact header matching CurrencyTopBar
-        Column(modifier = Modifier.fillMaxWidth().background(colors.surface)) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp)
-                    .padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(colors.accent),
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "工具箱",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = colors.textPrimary,
-                )
-            }
-            HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-        }
-
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            // Section 1: Theme mode selector
-            RhineSectionCard(title = "外观主题") {
-                val options = listOf(
-                    ThemeMode.SYSTEM to "跟随系统",
-                    ThemeMode.LIGHT to "浅色",
-                    ThemeMode.DARK to "深色",
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    for ((mode, label) in options) {
-                        val selected = state.theme == mode
-                        val shape = RoundedCornerShape(4.dp)
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(38.dp)
-                                .clip(shape)
-                                .background(if (selected) colors.primaryAction else colors.canvas)
-                                .border(
-                                    width = 1.dp,
-                                    color = if (selected) colors.primaryAction else colors.border,
-                                    shape = shape,
-                                )
-                                .clickable(role = Role.RadioButton) { actions.setTheme(mode) },
-                            horizontalArrangement = Arrangement.Center,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            if (selected) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .clip(CircleShape)
-                                        .background(colors.accent),
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-                            Text(
-                                text = label,
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (selected) colors.onPrimaryAction else colors.textPrimary,
-                            )
-                        }
-                    }
-                }
-            }
-
-            // Section 2: Active module launcher
-            RhineSectionCard(title = "可用工具") {
-                val rowShape = RoundedCornerShape(4.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(rowShape)
-                        .background(colors.canvas)
-                        .border(1.dp, colors.borderSubtle, rowShape)
-                        .clickable(role = Role.Button, onClick = onOpenCurrency)
-                        .padding(horizontal = 12.dp, vertical = 11.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(
-                        imageVector = RhineIcons.Exchange,
-                        contentDescription = null,
-                        tint = colors.accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "汇率换算",
-                            style = MaterialTheme.typography.titleSmall,
-                            color = colors.textPrimary,
-                        )
-                        Text(
-                            text = "多币种同屏换算与四则计算",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = colors.textSecondary,
-                        )
-                    }
-                    Text(
-                        text = "打开",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = colors.accent,
-                    )
-                }
-            }
-
-            // Section 3: Exchange rate source, freshness & attribution
-            RhineSectionCard(title = "汇率数据与说明") {
-                InfoPairRow(
-                    label = "当前来源",
-                    value = state.source.ifBlank { "等待加载" },
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                InfoPairRow(
-                    label = "汇率日期",
-                    value = state.date.ifBlank { "—" },
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                InfoPairRow(
-                    label = "汇率性质",
-                    value = "参考汇率",
-                )
-
-                if (!state.refreshMessage.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = state.refreshMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.warning,
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(thickness = 1.dp, color = colors.borderSubtle)
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    val btnShape = RoundedCornerShape(4.dp)
-                    Row(
-                        modifier = Modifier
-                            .clip(btnShape)
-                            .background(colors.canvas)
-                            .border(1.dp, colors.border, btnShape)
-                            .clickable(enabled = !state.refreshing, role = Role.Button) {
-                                actions.refresh()
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            imageVector = RhineIcons.Refresh,
-                            contentDescription = null,
-                            tint = if (state.refreshing) colors.accent else colors.textPrimary,
-                            modifier = Modifier.size(14.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (state.refreshing) "正在刷新…" else "手动刷新汇率",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.textPrimary,
-                        )
-                    }
-
-                    if (state.attribution) {
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(4.dp))
-                                .clickable(role = Role.Button) {
-                                    runCatching { uriHandler.openUri(EXCHANGE_RATE_API_URL) }
-                                }
-                                .padding(horizontal = 4.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = "Rates By Exchange Rate API",
-                                style = RhineTextStyles.meta.copy(
-                                    textDecoration = TextDecoration.Underline,
-                                ),
-                                color = colors.info,
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Icon(
-                                imageVector = RhineIcons.ExternalLink,
-                                contentDescription = "打开 Exchange Rate API",
-                                tint = colors.info,
-                                modifier = Modifier.size(12.dp),
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun RhineSectionCard(
-    title: String,
-    content: @Composable () -> Unit,
-) {
-    val colors = RhineTheme.colors
-    val shape = RoundedCornerShape(6.dp)
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(colors.surface)
-            .border(1.dp, colors.border, shape)
-            .padding(14.dp),
-    ) {
+    Column(modifier.fillMaxSize().background(colors.canvas).statusBarsPadding()) {
         Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            color = colors.textSecondary,
+            text = "工具箱",
+            style = MaterialTheme.typography.titleLarge,
+            color = colors.textPrimary,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
         )
-        Spacer(modifier = Modifier.height(10.dp))
-        content()
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
+            Entry(RhineIcons.Exchange, "汇率换算", "多币种同屏换算，可叠加税费", onOpenCurrency)
+            Entry(RhineIcons.Receipt, "结算", "把几种货币的花费合成一个总价", onOpenSettlement)
+
+            Heading("外观")
+            Segments(
+                items = themes.map { Segment(it.second) },
+                selected = themes.indexOfFirst { it.first == state.theme },
+            ) { actions.setTheme(themes[it].first) }
+
+            Heading("汇率")
+            Info("来源", state.source.ifBlank { "等待加载" })
+            Info("日期", state.date.ifBlank { "—" })
+            Text(
+                text = "汇率仅供参考，实际价格以银行或商家为准。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(vertical = 8.dp),
+            )
+            state.refreshMessage?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.warning,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
+            }
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ActionButton(
+                    label = if (state.refreshing) "正在更新" else "刷新汇率",
+                    icon = RhineIcons.Refresh,
+                    enabled = !state.refreshing,
+                    onClick = actions::refresh,
+                )
+                if (state.attribution) {
+                    ActionButton("Rates By Exchange Rate API", icon = RhineIcons.ExternalLink) {
+                        runCatching { uriHandler.openUri(EXCHANGE_RATE_API_URL) }
+                    }
+                }
+            }
+
+            Heading("字体")
+            Text(
+                text = "数字使用 Barlow，按 SIL 开放字体许可证 1.1 提供。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textSecondary,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
+            ActionButton("查看许可证") { showLicence = true }
+            Spacer(Modifier.height(24.dp))
+        }
+    }
+
+    if (showLicence) {
+        val context = LocalContext.current
+        val text = remember {
+            runCatching { context.assets.open("licenses/Barlow-OFL.txt").bufferedReader().use { it.readText() } }
+                .getOrDefault("无法读取许可证文件。")
+        }
+        RhineDialog("Barlow 许可证", "完成", { showLicence = false }, { showLicence = false }, showCancel = false) {
+            Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
+                Text(text, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+            }
+        }
     }
 }
 
 @Composable
-private fun InfoPairRow(
-    label: String,
-    value: String,
-) {
+private fun Entry(icon: ImageVector, title: String, detail: String, onClick: () -> Unit) {
     val colors = RhineTheme.colors
     Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 68.dp)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-        )
-        Text(
-            text = value,
-            style = RhineTextStyles.meta,
-            color = colors.textPrimary,
-        )
+        Icon(icon, contentDescription = null, tint = colors.accentText, modifier = Modifier.size(22.dp))
+        Spacer(Modifier.width(16.dp))
+        Column {
+            Text(title, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
+            Text(detail, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+        }
+    }
+    HorizontalDivider(thickness = 1.dp, color = colors.border)
+}
+
+@Composable
+private fun Heading(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleMedium,
+        color = RhineTheme.colors.textPrimary,
+        modifier = Modifier.padding(top = 26.dp, bottom = 10.dp).semantics { heading() },
+    )
+}
+
+@Composable
+private fun Info(label: String, value: String) {
+    val colors = RhineTheme.colors
+    Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Text(label, style = MaterialTheme.typography.bodyLarge, color = colors.textSecondary, modifier = Modifier.weight(1f))
+        Text(value, style = RhineTextStyles.expression, color = colors.textPrimary)
     }
 }

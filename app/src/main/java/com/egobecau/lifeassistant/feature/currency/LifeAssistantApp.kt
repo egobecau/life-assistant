@@ -2,22 +2,25 @@ package com.egobecau.lifeassistant.feature.currency
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,179 +40,150 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import com.egobecau.lifeassistant.core.settlement.FeeLine
+import com.egobecau.lifeassistant.core.settlement.SettlementActions
+import com.egobecau.lifeassistant.core.settlement.SettlementUiState
+import com.egobecau.lifeassistant.feature.settlement.SettlementScreen
 import com.egobecau.lifeassistant.feature.toolbox.ToolboxScreen
 import com.egobecau.lifeassistant.ui.theme.LifeAssistantTheme
 import com.egobecau.lifeassistant.ui.theme.RhineIcons
 import com.egobecau.lifeassistant.ui.theme.RhineTheme
 import kotlinx.coroutines.delay
 
-private enum class AppTab { CURRENCY, TOOLBOX }
+private enum class AppTab(val label: String) { CURRENCY("汇率"), SETTLEMENT("结算"), TOOLBOX("工具箱") }
 
 @Composable
 fun LifeAssistantApp(
     state: CurrencyUiState,
     actions: CurrencyActions,
+    settlement: SettlementUiState,
+    settlementActions: SettlementActions,
+    onRefreshSettlementRates: () -> Unit,
 ) {
     val darkTheme = when (state.theme) {
         ThemeMode.SYSTEM -> isSystemInDarkTheme()
         ThemeMode.LIGHT -> false
         ThemeMode.DARK -> true
     }
+    var activeTab by rememberSaveable { mutableStateOf(AppTab.CURRENCY) }
 
-    LifeAssistantTheme(darkTheme = darkTheme) {
+    // The currency page starts with a dark slab under the status bar in both themes.
+    LifeAssistantTheme(darkTheme, lightStatusIcons = darkTheme || activeTab == AppTab.CURRENCY) {
         val colors = RhineTheme.colors
-        var activeTab by rememberSaveable { mutableStateOf(AppTab.CURRENCY) }
         var editMode by rememberSaveable { mutableStateOf(false) }
-        var keyboardExpanded by rememberSaveable { mutableStateOf(true) }
-        var showAddDialog by rememberSaveable { mutableStateOf(false) }
-        var copyNotice by remember { mutableStateOf<String?>(null) }
+        var keypadOpen by rememberSaveable { mutableStateOf(true) }
+        var addingCurrency by rememberSaveable { mutableStateOf(false) }
+        var notice by remember { mutableStateOf<String?>(null) }
 
-        LaunchedEffect(copyNotice) {
-            if (copyNotice != null) {
-                delay(1800)
-                copyNotice = null
+        LaunchedEffect(notice) {
+            if (notice != null) {
+                delay(2200)
+                notice = null
             }
         }
-
-        BackHandler(enabled = editMode || activeTab == AppTab.TOOLBOX) {
+        BackHandler(enabled = editMode || activeTab != AppTab.CURRENCY) {
             editMode = false
             activeTab = AppTab.CURRENCY
         }
 
         Scaffold(
-            modifier = Modifier.fillMaxSize(),
             containerColor = colors.canvas,
-            contentWindowInsets = WindowInsets(0, 0, 0, 0),
+            contentWindowInsets = WindowInsets(0),
             bottomBar = {
-                RhineBottomNavBar(
-                    activeTab = activeTab,
-                    onSelectTab = { next ->
-                        if (next != AppTab.CURRENCY) editMode = false
-                        activeTab = next
-                    },
-                )
+                BottomBar(activeTab) {
+                    editMode = false
+                    notice = null
+                    activeTab = it
+                }
             },
-        ) { innerPadding ->
+        ) { padding ->
             Box(
-                modifier = Modifier
+                Modifier
                     .fillMaxSize()
-                    .background(colors.surface)
-                    .statusBarsPadding()
-                    .background(colors.canvas)
-                    .padding(innerPadding),
+                    .padding(padding)
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)),
             ) {
                 when (activeTab) {
                     AppTab.CURRENCY -> CurrencyScreen(
                         state = state,
                         actions = actions,
                         editMode = editMode,
-                        keyboardExpanded = keyboardExpanded,
-                        copyNotice = copyNotice,
-                        onToggleEditMode = { editMode = !editMode },
-                        onOpenAddDialog = { showAddDialog = true },
-                        onSetKeyboardExpanded = { keyboardExpanded = it },
-                        onCopied = { copyNotice = it },
+                        keypadOpen = keypadOpen,
+                        notice = notice,
+                        onEditMode = { editMode = it },
+                        onAddCurrency = { addingCurrency = true },
+                        onKeypadOpen = { keypadOpen = it },
+                        onAddToSettlement = {
+                            settlementActions.addFromCurrencyPage()
+                            notice = "已加入结算，现有 ${settlement.items.size + 1} 笔"
+                        },
+                        onNotice = { notice = it },
+                    )
+                    AppTab.SETTLEMENT -> SettlementScreen(
+                        state = settlement,
+                        actions = settlementActions,
+                        catalog = state.catalog,
+                        currencies = state.rows.filter { it.currency.available }.map { it.currency.code },
+                        notice = notice,
+                        onNotice = { notice = it },
+                        onRefreshRates = onRefreshSettlementRates,
                     )
                     AppTab.TOOLBOX -> ToolboxScreen(
                         state = state,
                         actions = actions,
                         onOpenCurrency = { activeTab = AppTab.CURRENCY },
+                        onOpenSettlement = { activeTab = AppTab.SETTLEMENT },
                     )
                 }
             }
         }
 
-        if (showAddDialog) {
-            val existingCodes = remember(state.rows) {
-                state.rows.mapTo(mutableSetOf()) { it.currency.code }
-            }
+        if (addingCurrency) {
             AddCurrencyDialog(
                 catalog = state.catalog,
-                existingCodes = existingCodes,
+                existingCodes = state.rows.mapTo(mutableSetOf()) { it.currency.code },
                 onAdd = actions::add,
-                onDismiss = { showAddDialog = false },
+                onDismiss = { addingCurrency = false },
             )
         }
     }
 }
 
 @Composable
-private fun RhineBottomNavBar(
-    activeTab: AppTab,
-    onSelectTab: (AppTab) -> Unit,
-) {
+private fun BottomBar(activeTab: AppTab, onSelect: (AppTab) -> Unit) {
     val colors = RhineTheme.colors
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(colors.surface)
-            .navigationBarsPadding(),
-    ) {
+    Column(Modifier.fillMaxWidth().background(colors.surface).navigationBarsPadding()) {
         HorizontalDivider(thickness = 1.dp, color = colors.border)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            BottomNavTabItem(
-                label = "汇率",
-                icon = RhineIcons.Exchange,
-                selected = activeTab == AppTab.CURRENCY,
-                onClick = { onSelectTab(AppTab.CURRENCY) },
-                modifier = Modifier.weight(1f),
-            )
-            BottomNavTabItem(
-                label = "工具箱",
-                icon = RhineIcons.Toolbox,
-                selected = activeTab == AppTab.TOOLBOX,
-                onClick = { onSelectTab(AppTab.TOOLBOX) },
-                modifier = Modifier.weight(1f),
-            )
+        Row(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))) {
+            for (tab in AppTab.entries) {
+                val icon = when (tab) {
+                    AppTab.CURRENCY -> RhineIcons.Exchange
+                    AppTab.SETTLEMENT -> RhineIcons.Receipt
+                    AppTab.TOOLBOX -> RhineIcons.Toolbox
+                }
+                TabItem(tab.label, icon, tab == activeTab, Modifier.weight(1f)) { onSelect(tab) }
+            }
         }
     }
 }
 
 @Composable
-private fun BottomNavTabItem(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
+private fun TabItem(label: String, icon: ImageVector, selected: Boolean, modifier: Modifier, onClick: () -> Unit) {
     val colors = RhineTheme.colors
-    val tint = if (selected) colors.accent else colors.textSecondary
+    val tint = if (selected) colors.accentText else colors.textSecondary
     Column(
-        modifier = modifier
-            .height(52.dp)
-            .clickable(role = Role.Tab, onClick = onClick),
+        modifier = modifier.heightIn(min = 54.dp).selectable(selected, role = Role.Tab, onClick = onClick),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(0.45f)
-                .height(2.dp)
-                .background(if (selected) colors.accent else Color.Transparent),
+        Box(Modifier.width(36.dp).height(3.dp).background(if (selected) colors.accent else Color.Transparent))
+        Spacer(Modifier.height(6.dp))
+        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(20.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = tint,
+            modifier = Modifier.padding(top = 2.dp, bottom = 6.dp),
         )
-        Column(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = tint,
-                modifier = Modifier.size(19.dp),
-            )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = tint,
-            )
-        }
     }
 }
 
@@ -221,6 +195,10 @@ private val previewActions = object : CurrencyActions {
     override fun move(code: String, delta: Int) {}
     override fun refresh() {}
     override fun setTheme(theme: ThemeMode) {}
+    override fun applyTemplate(template: String, options: Map<String, String>) {}
+    override fun updateFee(fee: FeeLine) {}
+    override fun removeFee(feeId: String) {}
+    override fun resetFee(feeId: String) {}
 }
 
 private fun samplePreviewState(theme: ThemeMode) = CurrencyUiState(
@@ -240,14 +218,15 @@ private fun samplePreviewState(theme: ThemeMode) = CurrencyUiState(
     attribution = true,
 )
 
-@Preview(showBackground = true, widthDp = 411, heightDp = 860)
 @Composable
-private fun PreviewLifeAssistantLight() {
-    LifeAssistantApp(state = samplePreviewState(ThemeMode.LIGHT), actions = previewActions)
+private fun CurrencyPreview(theme: ThemeMode) = LifeAssistantTheme(theme == ThemeMode.DARK) {
+    CurrencyScreen(samplePreviewState(theme), previewActions, false, true, null, {}, {}, {}, {}, {})
 }
 
 @Preview(showBackground = true, widthDp = 411, heightDp = 860)
 @Composable
-private fun PreviewLifeAssistantDark() {
-    LifeAssistantApp(state = samplePreviewState(ThemeMode.DARK), actions = previewActions)
-}
+private fun PreviewCurrencyLight() = CurrencyPreview(ThemeMode.LIGHT)
+
+@Preview(showBackground = true, widthDp = 411, heightDp = 860)
+@Composable
+private fun PreviewCurrencyDark() = CurrencyPreview(ThemeMode.DARK)

@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.shape.CutCornerShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
@@ -19,7 +20,7 @@ import androidx.core.view.WindowCompat
 
 private val RhineLightMaterialScheme = lightColorScheme(
     primary = RhineLightAccent,
-    onPrimary = RhineLightSurface,
+    onPrimary = RhineOnAccent,
     primaryContainer = RhineLightAccentSoft,
     onPrimaryContainer = RhineLightAccent,
     secondary = RhineLightTextSecondary,
@@ -42,7 +43,7 @@ private val RhineLightMaterialScheme = lightColorScheme(
 
 private val RhineDarkMaterialScheme = darkColorScheme(
     primary = RhineDarkAccent,
-    onPrimary = RhineDarkCanvas,
+    onPrimary = RhineOnAccent,
     primaryContainer = RhineDarkAccentSoft,
     onPrimaryContainer = RhineDarkAccent,
     secondary = RhineDarkTextSecondary,
@@ -62,6 +63,10 @@ private val RhineDarkMaterialScheme = darkColorScheme(
     errorContainer = RhineDarkDangerBg,
     onErrorContainer = RhineDarkDanger,
 )
+
+/** Signature cut corners of the inverted slabs and the fee sheet. */
+val SlabBottomShape = CutCornerShape(bottomEnd = 26.dp)
+val SlabTopShape = CutCornerShape(topStart = 26.dp)
 
 val RhineShapes = Shapes(
     extraSmall = RoundedCornerShape(4.dp),
@@ -87,6 +92,7 @@ private tailrec fun Context.findActivity(): Activity? = when (this) {
 @Composable
 fun LifeAssistantTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
+    lightStatusIcons: Boolean = darkTheme,
     content: @Composable () -> Unit,
 ) {
     val rhineColors = if (darkTheme) DarkRhineColors else LightRhineColors
@@ -97,7 +103,7 @@ fun LifeAssistantTheme(
         SideEffect {
             val window = view.context.findActivity()?.window ?: return@SideEffect
             val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !darkTheme
+            controller.isAppearanceLightStatusBars = !lightStatusIcons
             controller.isAppearanceLightNavigationBars = !darkTheme
         }
     }
