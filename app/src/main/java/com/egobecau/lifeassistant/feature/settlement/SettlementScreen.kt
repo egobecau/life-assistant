@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -46,6 +47,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,8 +122,9 @@ internal fun SettlementScreen(
                 state.message?.let { NoticeBanner(it, colors.warning, colors.warningBg) }
                 notice?.let { NoticeBanner(it, colors.success, colors.successBg) }
                 LazyColumn(Modifier.weight(1f).fillMaxWidth(), listState, contentPadding = PaddingValues(bottom = 16.dp)) {
-                    items(state.items, key = { it.id }) { item ->
+                    itemsIndexed(state.items, key = { _, item -> item.id }) { index, item ->
                         ItemRow(
+                            number = index + 1,
                             item = item,
                             target = state.target.code,
                             editing = keypadOpen && item.id == state.selectedId,
@@ -248,6 +251,7 @@ private fun TopBar(
 
 @Composable
 private fun ItemRow(
+    number: Int,
     item: SettlementItemUi,
     target: String,
     editing: Boolean,
@@ -266,7 +270,15 @@ private fun ItemRow(
                 .clickable(role = Role.Button, onClickLabel = "修改这一笔", onClick = onSelect)
                 .padding(horizontal = 20.dp, vertical = 11.dp),
         ) {
-            Column(Modifier.width(64.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.6f))) {
+            val scale = LocalDensity.current.fontScale.coerceIn(1f, 1.6f)
+            Text(
+                text = "$number",
+                style = RhineTextStyles.expression,
+                color = colors.textSecondary,
+                maxLines = 1,
+                modifier = Modifier.alignByBaseline().width(22.dp * scale).semantics { contentDescription = "第 $number 笔" },
+            )
+            Column(Modifier.alignByBaseline().width(52.dp * scale)) {
                 Text(
                     text = item.currency.code,
                     style = RhineTextStyles.slabCode,
@@ -323,7 +335,7 @@ private fun ItemRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                ActionButton("费用", icon = RhineIcons.Fee) { onPanel(Panel.FEES) }
+                ActionButton("额外费用", icon = RhineIcons.Fee) { onPanel(Panel.FEES) }
                 ActionButton("备注") { onPanel(Panel.NOTE) }
                 ActionButton("换币种") { onPanel(Panel.ITEM_CURRENCY) }
                 if (foreign) ActionButton("改汇率") { onPanel(Panel.RATE) }

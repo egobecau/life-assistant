@@ -63,6 +63,9 @@ internal fun Settlement.calculate(item: SettlementItem, date: LocalDate, format:
     val goods = price?.let { quote(item.currency)?.multiply(it) }
     var charges = ZERO
     var refunds = ZERO
+    var postage: BigDecimal? = ZERO
+    var duty: BigDecimal? = null
+    val taxDate = ruleDate?.let(LocalDate::parse) ?: date
     val lines = item.fees.map { if (ruleDate == null) Rules.resolve(it, date) else it }
     val rows = lines.map { line ->
         val base = if (line.base == FeeBase.ORIGINAL) goods else goods?.plus(charges)?.minus(refunds)
@@ -86,6 +89,56 @@ internal fun Settlement.calculate(item: SettlementItem, date: LocalDate, format:
             is FeeAmount.Percent -> taxable?.times(amount.rate)
             is FeeAmount.IncludedTax -> taxable?.takeIf { amount.rate.signum() >= 0 }
                 ?.times(amount.rate)?.divide(ONE + amount.rate, DECIMAL128)
+        }
+        if (line.ruleId == "shipping/fee") postage = value
+        if (line.ruleId?.startsWith("mail/") == true) {
+            val country = line.options.getValue("country")
+            val unit = when (country) {
+                "gb" -> "GBP"
+                "eu" -> "EUR"
+                "kr" -> "USD"
+                "ca" -> "CAD"
+                "au" -> "AUD"
+                else -> null
+            }
+            val threshold = unit?.let { Rules.value(country, taxDate)?.toBigDecimal() }
+            val localRate = if (threshold != null) quote(unit) else null
+            val below = threshold != null && localRate != null && goods != null &&
+                goods.inTaxCurrency(localRate) <= threshold
+            val isDuty = line.ruleId == "mail/duty"
+            val exemptImport = below && (country in setOf("kr", "ca", "au") || (country == "gb" && isDuty))
+            val includesShipping = country in setOf("gb", "kr", "eu") || (country == "au" && !isDuty)
+            val freight = if (includesShipping) postage else ZERO
+            val priorDuty = if (isDuty) ZERO else duty
+            value = when {
+                exemptImport -> {
+                    detail = "商品不超过 $threshold $unit，免征"
+                    ZERO
+                }
+                below && country == "eu" && isDuty -> {
+                    val count = (line.options["count"] ?: "1").toIntOrNull()?.takeIf { it > 0 }
+                    val flat = Rules.value("euDuty", taxDate)?.toBigDecimal()
+                    if (count == null) {
+                        detail = "请填写商品类别数"
+                        errors.add(detail)
+                        null
+                    } else {
+                        detail = "$count 类 × $flat EUR"
+                        flat?.times(count.toBigDecimal())?.times(localRate!!)
+                    }
+                }
+                goods == null || freight == null || priorDuty == null || amount !is FeeAmount.Percent -> null
+                else -> {
+                    val basis = buildList {
+                        add("商品")
+                        if (includesShipping) add("邮费")
+                        if (!isDuty) add("关税")
+                    }
+                    detail = detail.substringBefore(" · ") + " · " + basis.joinToString("＋")
+                    (goods + freight + priorDuty) * amount.rate
+                }
+            }
+            if (isDuty) duty = value
         }
         val limit = line.exemption
         val exempt = when (limit) {
@@ -139,6 +192,26 @@ internal fun Settlement.calculate(item: SettlementItem, date: LocalDate, format:
         FeeRowUi(line.id, line.label, detail, text, line.userEdited, line)
     }
     return Result(goods, charges, refunds, rows, errors)
+}
+
+/** Shows an item in its own currency before it joins a settlement. */
+internal fun SettlementItem.preview(
+    catalog: Map<String, CurrencyItem>,
+    format: MoneyFormat,
+    rates: Map<String, BigDecimal>,
+): PendingItemUi {
+    val sheet = Settlement("", null, currency, listOf(this), emptyMap(), "", 0L, rates).render(catalog, format)
+    return PendingItemUi(sheet.items.single(), sheet.incomplete)
+}
+
+internal fun SettlementUiState.asText() = buildString {
+    appendLine(name ?: "结算单")
+    items.forEachIndexed { index, item ->
+        val note = if (item.note.isBlank()) "" else "${item.note} "
+        appendLine("${index + 1}. $note${item.amount} ${item.currency.code} → ${item.subtotal} ${target.code}")
+        item.fees.forEach { appendLine("   ${it.label} ${it.amount} ${target.code}") }
+    }
+    append(incomplete ?: "合计 $total ${target.code}")
 }
 
 internal fun Settlement.render(catalog: Map<String, CurrencyItem>, format: MoneyFormat): SettlementUiState {

@@ -3,6 +3,7 @@ package com.egobecau.lifeassistant.core.data
 import android.content.Context
 import androidx.datastore.core.handlers.ReplaceFileCorruptionHandler
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.longPreferencesKey
@@ -27,6 +28,7 @@ internal data class UserSettings(
     val codes: List<String> = defaultCodes,
     val base: String = "CNY",
     val theme: String = "SYSTEM",
+    val showFlags: Boolean = false,
 )
 
 internal enum class RateSource(val label: String) {
@@ -52,6 +54,7 @@ private object Keys {
     val codes = stringPreferencesKey("codes")
     val base = stringPreferencesKey("base")
     val theme = stringPreferencesKey("theme")
+    val showFlags = booleanPreferencesKey("show_flags")
     val payload = stringPreferencesKey("rates")
     val provider = stringPreferencesKey("provider")
     val fetched = longPreferencesKey("fetched")
@@ -82,6 +85,7 @@ internal class CurrencyRepository(private val context: Context) {
             codes = codes,
             base = preferences[Keys.base]?.takeIf { it in codes } ?: codes.first(),
             theme = preferences[Keys.theme] ?: "SYSTEM",
+            showFlags = preferences[Keys.showFlags] ?: false,
         )
         val snapshot = cachedSnapshot(preferences) ?: run {
             val bundled = context.assets.open("fallback.json").bufferedReader().use { it.readText() }
@@ -107,6 +111,7 @@ internal class CurrencyRepository(private val context: Context) {
             prefs[Keys.codes] = settings.codes.joinToString(",")
             prefs[Keys.base] = settings.base
             prefs[Keys.theme] = settings.theme
+            prefs[Keys.showFlags] = settings.showFlags
         }
     }
 

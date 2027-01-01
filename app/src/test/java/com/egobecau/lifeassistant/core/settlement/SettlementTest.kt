@@ -52,6 +52,26 @@ class SettlementTest {
         assertEquals(listOf("10% · 按原价", "10% · 按计税价格加关税"), details("2028-04-01"))
     }
 
+    @Test fun previewUsesTheItemsOwnCurrency() {
+        val fee = FeeLine("1", "运费", FeeAmount.Fixed(BigDecimal("2"), "USD"), FeeBase.ORIGINAL)
+        val ready = item("JPY", "1000+500", listOf(fee)).preview(emptyMap(), format, rates)
+        assertEquals("JPY", ready.item.currency.code)
+        assertEquals("1,500", ready.item.amount)
+        assertEquals("+300", ready.item.fees.single().amount)
+        assertEquals("1,800", ready.item.subtotal)
+        assertNull(ready.issue)
+
+        val open = item("JPY", "1500", listOf(fee.copy(amount = null))).preview(emptyMap(), format, rates)
+        assertEquals("—", open.item.subtotal)
+        assertEquals("请核对运费", open.issue)
+    }
+
+    @Test fun copiedTextNumbersEachItem() {
+        val items = listOf(item("USD", "10").copy(id = "a", note = "相机"), item("JPY", "1500").copy(id = "b"))
+        val lines = sheet.copy(items = items).render(emptyMap(), format).asText().lines()
+        assertEquals(listOf("结算单", "1. 相机 10.00 USD → 10.00 USD", "2. 1,500 JPY → 10.00 USD", "合计 20.00 USD"), lines)
+    }
+
     @Test fun customs1111() {
         fun duty(price: String) = importTaxes(BigDecimal(price), BigDecimal(".14"), BigDecimal(".1")).first
         checkAmount("74700", duty("534795"))

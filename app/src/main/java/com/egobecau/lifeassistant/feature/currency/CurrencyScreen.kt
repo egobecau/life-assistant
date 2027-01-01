@@ -56,11 +56,13 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.egobecau.lifeassistant.feature.common.ActionButton
@@ -86,6 +88,14 @@ internal fun extractCopyableAmount(displayAmount: String): String? {
 
 internal fun Context.copyToClipboard(label: String, text: String) {
     getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText(label, text))
+}
+
+/** The flag repeats the currency name next to it, so screen readers skip it. */
+@Composable
+private fun Flag(currency: CurrencyItem, show: Boolean, size: TextUnit) {
+    if (show && currency.flag.isNotBlank()) {
+        Text(currency.flag, Modifier.padding(start = 6.dp).clearAndSetSemantics {}, fontSize = size, maxLines = 1)
+    }
 }
 
 private fun hasOperator(expression: String) = expression.drop(1).any { it in "+-×÷" }
@@ -131,7 +141,12 @@ internal fun CurrencyScreen(
                 // Stays behind the status bar icons even when the header scrolls away.
                 Spacer(Modifier.fillMaxWidth().background(RhineTheme.colors.slab).statusBarsPadding())
                 val header = @Composable {
-                    Header(state, actions, editMode, onEditMode, onAddCurrency, { showFees = true }, onAddToSettlement, onNotice)
+                    Header(
+                        state, actions, editMode, onEditMode, onAddCurrency,
+                        onOpenKeypad = { onKeypadOpen(true) },
+                        onOpenFees = { showFees = true },
+                        onAddToSettlement, onNotice,
+                    )
                     Notices(state, notice)
                 }
                 if (!scrollHeader) header()
@@ -202,6 +217,7 @@ private fun Header(
     editMode: Boolean,
     onEditMode: (Boolean) -> Unit,
     onAddCurrency: () -> Unit,
+    onOpenKeypad: () -> Unit,
     onOpenFees: () -> Unit,
     onAddToSettlement: () -> Unit,
     onNotice: (String) -> Unit,
@@ -255,10 +271,10 @@ private fun Header(
             return@Column
         }
         Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp)) {
-            BaseAmount(state, base, onNotice)
+            BaseAmount(state, base, onOpenKeypad, onNotice)
             if (state.fees.isNotEmpty()) FeeSummary(state, onOpenFees)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                SlabAction(RhineIcons.Fee, if (state.fees.isEmpty()) "加费用" else "改费用", onOpenFees)
+                SlabAction(RhineIcons.Fee, "额外费用", onOpenFees)
                 SlabAction(RhineIcons.Receipt, "加入结算", onAddToSettlement)
             }
         }
@@ -277,7 +293,7 @@ private fun refreshAngle(): Float {
 }
 
 @Composable
-private fun BaseAmount(state: CurrencyUiState, base: CurrencyRow, onNotice: (String) -> Unit) {
+private fun BaseAmount(state: CurrencyUiState, base: CurrencyRow, onOpenKeypad: () -> Unit, onNotice: (String) -> Unit) {
     val colors = RhineTheme.colors
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -285,32 +301,12 @@ private fun BaseAmount(state: CurrencyUiState, base: CurrencyRow, onNotice: (Str
     val calculating = hasOperator(state.expression)
     val unfinished = base.amount == "—"
 
-    Row(verticalAlignment = Alignment.Bottom) {
-        Text(currency.code, style = RhineTextStyles.slabCode, color = colors.slabAccent)
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = currency.name,
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.onSlabMuted,
-            maxLines = 1,
-            modifier = Modifier.padding(bottom = 2.dp),
-        )
-        if (calculating && !unfinished) {
-            Text(
-                text = state.expression,
-                style = RhineTextStyles.expression,
-                color = colors.onSlabMuted,
-                maxLines = 1,
-                overflow = TextOverflow.StartEllipsis,
-                modifier = Modifier.weight(1f).padding(start = 12.dp, bottom = 1.dp),
-            )
-        }
-    }
-    Row(
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                onClickLabel = null,
+                role = Role.Button,
+                onClickLabel = "输入金额",
                 onLongClickLabel = "复制金额",
                 onLongClick = {
                     extractCopyableAmount(base.amount)?.let {
@@ -319,21 +315,44 @@ private fun BaseAmount(state: CurrencyUiState, base: CurrencyRow, onNotice: (Str
                         onNotice("已复制 ${currency.code} $it")
                     }
                 },
-                onClick = {},
+                onClick = onOpenKeypad,
             )
             .semantics { contentDescription = "${currency.name} ${if (unfinished) state.expression else base.amount}" },
-        verticalAlignment = Alignment.CenterVertically,
     ) {
-        NumberText(
-            text = if (unfinished) state.expression else base.amount,
-            style = RhineTextStyles.hero,
-            color = colors.onSlab,
-            modifier = Modifier.weight(1f, fill = false),
-        )
-        // The caret shows that the next digit is appended instead of starting over.
-        if (!state.overwrite) {
-            Spacer(Modifier.width(5.dp))
-            Box(Modifier.size(3.dp, 40.dp).background(colors.slabAccent))
+        Row(verticalAlignment = Alignment.Bottom) {
+            Text(currency.code, style = RhineTextStyles.slabCode, color = colors.slabAccent)
+            Flag(currency, state.showFlags, 18.sp)
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = currency.name,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSlabMuted,
+                maxLines = 1,
+                modifier = Modifier.padding(bottom = 2.dp),
+            )
+            if (calculating && !unfinished) {
+                Text(
+                    text = state.expression,
+                    style = RhineTextStyles.expression,
+                    color = colors.onSlabMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.StartEllipsis,
+                    modifier = Modifier.weight(1f).padding(start = 12.dp, bottom = 1.dp),
+                )
+            }
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NumberText(
+                text = if (unfinished) state.expression else base.amount,
+                style = RhineTextStyles.hero,
+                color = colors.onSlab,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            // The caret shows that the next digit is appended instead of starting over.
+            if (!state.overwrite) {
+                Spacer(Modifier.width(5.dp))
+                Box(Modifier.size(3.dp, 40.dp).background(colors.slabAccent))
+            }
         }
     }
 }
@@ -408,7 +427,7 @@ private fun LazyListScope.rateGrid(
     items(rows.size, key = { rows[it].first().currency.code }) { index ->
         Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
             rows[index].forEachIndexed { column, row ->
-                RateCell(row, index == 0, column == 0, { onSelect(row.currency.code) }, onNotice, Modifier.weight(1f))
+                RateCell(row, state.showFlags, index == 0, column == 0, { onSelect(row.currency.code) }, onNotice, Modifier.weight(1f))
             }
             val spare = columns - rows[index].size
             if (spare > 0) Spacer(Modifier.weight(spare.toFloat()))
@@ -419,6 +438,7 @@ private fun LazyListScope.rateGrid(
 @Composable
 private fun RateCell(
     row: CurrencyRow,
+    showFlag: Boolean,
     top: Boolean,
     left: Boolean,
     onSelect: () -> Unit,
@@ -459,6 +479,7 @@ private fun RateCell(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(currency.code, style = RhineTextStyles.currencyCode, color = colors.textPrimary, maxLines = 1)
+            Flag(currency, showFlag, 15.sp)
             Text(
                 text = currency.name,
                 style = MaterialTheme.typography.bodySmall,
@@ -492,7 +513,10 @@ private fun LazyListScope.editRows(state: CurrencyUiState, actions: CurrencyActi
         Column(Modifier.animateItem().padding(horizontal = 20.dp)) {
             Row(Modifier.heightIn(min = 60.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(code, style = RhineTextStyles.slabCode, color = colors.textPrimary)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(code, style = RhineTextStyles.slabCode, color = colors.textPrimary)
+                        Flag(row.currency, state.showFlags, 18.sp)
+                    }
                     Text(row.currency.name, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
                 }
                 IconAction(RhineIcons.ChevronUp, "上移 $code", colors.textPrimary, enabled = index > 0) {

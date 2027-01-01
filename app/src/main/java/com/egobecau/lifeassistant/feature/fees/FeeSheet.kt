@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -35,6 +36,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.egobecau.lifeassistant.core.settlement.FeeAmount
+import com.egobecau.lifeassistant.core.settlement.isImportTax
+import com.egobecau.lifeassistant.core.settlement.isPostage
 import com.egobecau.lifeassistant.core.settlement.FeeBase
 import com.egobecau.lifeassistant.core.settlement.FeeEffect
 import com.egobecau.lifeassistant.core.settlement.FeeLine
@@ -59,13 +62,14 @@ import java.math.BigDecimal
 import java.time.LocalDate
 import java.util.UUID
 
-private enum class Template(val id: String, val label: String) {
-    JAPAN("jp_import", "寄到日本"),
-    CHINA("cn_mail", "寄到中国"),
-    CARD("card", "外币消费"),
-    SHOP("jp_shop", "在日本消费"),
-    CUSTOM("custom", "自定义"),
+private enum class Template(val id: String) {
+    JAPAN("jp_import"), CHINA("cn_mail"), CARD("card"), SHOP("jp_shop")
 }
+
+private val destinations = linkedMapOf(
+    "jp_import" to "日本", "cn_mail" to "中国", "us" to "美国", "gb" to "英国",
+    "eu" to "欧盟", "kr" to "韩国", "ca" to "加拿大", "au" to "澳大利亚", "other" to "其他国家"
+)
 
 private val chinaRates = listOf("0.13" to "食品、数码", "0.20" to "衣物、其他", "0.50" to "烟酒、高档品")
 private val dutyRates = listOf(
@@ -75,8 +79,10 @@ private val dutyRates = listOf(
 private val shopModes = listOf("excluded" to "标价不含税", "included" to "标价含税", "refund" to "免税购物")
 
 /** Template rows without an official rate: the user always fills them in. */
-private val userFilled = setOf("card/card", "jp_shop/service")
-private val customPresets = listOf("运费", "代理费", "通关手续费", "其他费用")
+private val userFilled = setOf("card/card", "jp_shop/service", "shipping/fee")
+
+private fun FeeLine.hasEditedDefault() = userEdited && ruleId != null && ruleId !in userFilled &&
+    Rules.restore(this, LocalDate.now()).amount != null
 
 /** "0.015" -> "1.5%" */
 private fun percent(rate: BigDecimal) = rate.movePointRight(2).stripTrailingZeros().toPlainString() + "%"
@@ -95,12 +101,19 @@ internal fun FeeSheet(
     onReset: (String) -> Unit,
     onDismiss: () -> Unit,
     onAddToSettlement: (() -> Unit)? = null,
+    title: String = "额外费用",
+    onConfirm: (() -> Unit)? = null,
+    header: @Composable () -> Unit = {},
 ) {
     val colors = RhineTheme.colors
     var editing by remember { mutableStateOf<FeeLine?>(null) }
-    var template by rememberSaveable {
-        val current = fees.firstNotNullOfOrNull { it.line.ruleId }?.substringBefore('/')
-        mutableStateOf(Template.entries.find { it.id == current } ?: if (fees.isEmpty()) null else Template.CUSTOM)
+    var group by rememberSaveable {
+        val first = fees.firstOrNull()?.line
+        mutableStateOf(when {
+            first == null || first.isImportTax || first.isPostage -> 0
+            first.ruleId?.startsWith("jp_shop/") == true || first.options["group"] == "tax" -> 1
+            else -> 2
+        })
     }
 
     ModalBottomSheet(
@@ -110,7 +123,7 @@ internal fun FeeSheet(
         containerColor = colors.canvas,
         contentColor = colors.textPrimary,
         dragHandle = null,
-        contentWindowInsets = { WindowInsets(0) },
+        contentWindowInsets = { WindowInsets.statusBars },
     ) {
         Column(Modifier.navigationBarsPadding().imePadding()) {
             Row(
@@ -119,7 +132,7 @@ internal fun FeeSheet(
             ) {
                 Text(
                     text = when {
-                        editing == null -> "加费用"
+                        editing == null -> title
                         fees.any { it.id == editing?.id } -> "修改费用"
                         else -> "新费用"
                     },
@@ -147,24 +160,25 @@ internal fun FeeSheet(
             Column(
                 modifier = Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp),
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.padding(top = 4.dp, bottom = 14.dp),
-                ) {
-                    for (entry in Template.entries) {
-                        Choice(entry.label, entry == template) { template = entry }
+                header()
+                Segments(listOf(Segment("邮寄"), Segment("消费税"), Segment("手续费")), group) { group = it }
+                Spacer(Modifier.height(12.dp))
+                when (group) {
+                    0 -> ShippingPanel(fees, code, onApply, onUpdate) { editing = it }
+                    1 -> {
+                        Label("在日本消费")
+                        RulePanel(Template.SHOP, fees, onApply)
+                        Spacer(Modifier.height(10.dp))
+                        ActionButton("自定义税率", icon = RhineIcons.Add) {
+                            editing = FeeLine(UUID.randomUUID().toString(), "消费税", null,
+                                FeeBase.ORIGINAL, options = mapOf("group" to "tax"))
+                        }
                     }
-                }
-                when (val selected = template) {
-                    null -> Text(
-                        "选一种场景，按提示填税费。也可以叠加多种费用。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.textSecondary,
-                    )
-                    Template.CUSTOM -> CustomPanel(code) { editing = it }
-                    Template.CARD -> CardPanel(fees, onApply)
-                    else -> RulePanel(selected, fees, onApply)
+                    else -> {
+                        CardPanel(fees, onApply)
+                        Spacer(Modifier.height(10.dp))
+                        CustomPanel(code, listOf("代理费", "通关手续费", "自定义")) { editing = it }
+                    }
                 }
                 Spacer(Modifier.height(10.dp))
                 for (row in fees) FeeRow(row) { editing = row.line }
@@ -173,24 +187,30 @@ internal fun FeeSheet(
             }
 
             Column(Modifier.padding(horizontal = 20.dp)) {
-                if (issue != null) {
-                    Text(
-                        text = issue,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.warning,
-                        modifier = Modifier.padding(vertical = 8.dp),
-                    )
-                } else if (total != null) {
-                    Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("合计 $code", style = RhineTextStyles.expression, modifier = Modifier.weight(1f))
-                        NumberText(total, RhineTextStyles.sheetTotal, colors.textPrimary)
+                Column(Modifier.heightIn(max = 72.dp).verticalScroll(rememberScrollState())) {
+                    if (issue != null) {
+                        Text(
+                            text = issue,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.warning,
+                            modifier = Modifier.padding(vertical = 8.dp),
+                        )
+                    } else if (total != null) {
+                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Text("合计 $code", style = RhineTextStyles.expression, modifier = Modifier.weight(1f))
+                            NumberText(total, RhineTextStyles.sheetTotal, colors.textPrimary)
+                        }
                     }
                 }
                 Row(Modifier.padding(top = 4.dp, bottom = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (onAddToSettlement != null) {
                         ActionButton("加入结算", Modifier.weight(1f), onClick = onAddToSettlement)
                     }
-                    ActionButton("完成", Modifier.weight(1f), primary = true, onClick = onDismiss)
+                    if (onConfirm != null) {
+                        ActionButton("确定加入", Modifier.weight(1f), primary = true, onClick = onConfirm)
+                    } else {
+                        ActionButton("完成", Modifier.weight(1f), primary = true, onClick = onDismiss)
+                    }
                 }
             }
         }
@@ -213,7 +233,7 @@ private fun FeeRow(row: FeeRowUi, onEdit: () -> Unit) {
             Text(row.label, style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
             val detail = listOfNotNull(
                 row.detail.takeUnless { it == "待填写" },
-                "已修改".takeIf { row.edited && row.line.ruleId !in userFilled },
+                "已修改".takeIf { row.line.hasEditedDefault() },
             ).joinToString(" · ")
             if (detail.isNotEmpty()) {
                 Text(detail, style = RhineTextStyles.meta, color = colors.textSecondary)
@@ -239,7 +259,7 @@ private fun number(text: String) = text.filter { it.isDigit() || it == '.' }.toF
 private fun FeeShares(fees: List<FeeRowUi>, total: String) {
     val colors = RhineTheme.colors
     val added = fees.filter { it.line.effect == FeeEffect.ADD }
-    val tax = added.filter { row -> row.line.ruleId?.let { it.startsWith("cn") || it.startsWith("jp_import") || it == "jp_shop/vat" } == true }
+    val tax = added.filter { it.line.isImportTax || it.line.ruleId == "jp_shop/vat" || it.line.options["group"] == "tax" }
         .sumOf { number(it.amount).toDouble() }.toFloat()
     val charges = added.sumOf { number(it.amount).toDouble() }.toFloat() - tax
     val refund = fees.any { it.line.effect == FeeEffect.SUBTRACT }
@@ -267,7 +287,7 @@ private fun Hint(text: String) {
 }
 
 @Composable
-private fun CustomPanel(code: String, onNew: (FeeLine) -> Unit) {
+private fun CustomPanel(code: String, customPresets: List<String>, onNew: (FeeLine) -> Unit) {
     Hint("选一个名称，再填金额或百分比。")
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -283,9 +303,109 @@ private fun CustomPanel(code: String, onNew: (FeeLine) -> Unit) {
 }
 
 @Composable
+private fun ShippingPanel(
+    fees: List<FeeRowUi>,
+    code: String,
+    onApply: (String, Map<String, String>) -> Unit,
+    onUpdate: (FeeLine) -> Unit,
+    edit: (FeeLine) -> Unit,
+) {
+    val postage = fees.firstOrNull { it.line.ruleId == "shipping/fee" }?.line
+    val legacy = fees.firstOrNull { it.line.isImportTax }?.line
+    val options = postage?.options ?: legacy?.options.orEmpty()
+    val country = options["country"] ?: legacy?.ruleId?.substringBefore('/')
+    fun apply(next: Map<String, String>) = onApply("mail", next)
+    Label("寄到哪里")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for ((key, label) in destinations) {
+            Choice(label, country == key) {
+                if (country != key || postage == null) apply(mapOf("country" to key))
+            }
+        }
+    }
+    Spacer(Modifier.height(10.dp))
+    if (country != null) {
+        if (postage != null) {
+            val fixed = postage.amount as? FeeAmount.Fixed
+            val unit = fixed?.currency ?: code
+            var input by rememberSaveable(postage.id, unit) { mutableStateOf(fixed?.value?.toPlainString().orEmpty()) }
+            InputField("邮费", input, { next ->
+                if (next.matches(Regex("[0-9]{0,12}([.,][0-9]{0,8})?"))) {
+                    input = next
+                    val value = next.replace(',', '.').toBigDecimalOrNull()
+                    onUpdate(postage.copy(amount = value?.let { FeeAmount.Fixed(it, unit) }))
+                }
+            }, suffix = unit, number = true)
+            Hint("包邮填 0。点下方邮费明细可切换币种。")
+        }
+        val duty = fees.find { it.line.ruleId == "mail/duty" }
+        if (duty != null && (duty.amount == "待填写" || duty.edited)) {
+            val rate = (duty.line.amount as? FeeAmount.Percent)?.rate
+            var input by rememberSaveable(duty.id) { mutableStateOf(rate?.let { percent(it).dropLast(1) }.orEmpty()) }
+            Spacer(Modifier.height(10.dp))
+            InputField("关税率（按商品查询）", input, { next ->
+                if (next.matches(Regex("[0-9]{0,5}([.,][0-9]{0,8})?"))) {
+                    input = next
+                    val parsed = next.replace(',', '.').toBigDecimalOrNull()?.movePointLeft(2)
+                    onUpdate(duty.line.copy(amount = parsed?.let { FeeAmount.Percent(it) }))
+                }
+            }, suffix = "%", number = true)
+        }
+        val paid = options["paid"] == "true"
+        OptionRow("结账时已付进口税", paid) {
+            apply(options + ("country" to country) + ("paid" to it.toString()))
+        }
+        if (!paid) {
+            when (country) {
+                "jp_import", "cn_mail" -> {
+                    val template = if (country == "jp_import") Template.JAPAN else Template.CHINA
+                    RulePanel(template, fees) { _, next -> apply(next + ("country" to country)) }
+                }
+                "eu" -> {
+                    Label("目的地与标准增值税")
+                    val regions = listOf("de" to "德国", "fr" to "法国", "nl" to "荷兰", "other" to "其他")
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        for ((key, name) in regions) {
+                            Choice(name, options["region"] == key) { apply(options + ("region" to key)) }
+                        }
+                    }
+                    if (Rules.value("euDuty", LocalDate.now()) != null) {
+                        var count by rememberSaveable { mutableStateOf(options["count"] ?: "1") }
+                        Spacer(Modifier.height(10.dp))
+                        InputField("商品类别数", count, {
+                            if (it.length <= 5 && it.all(Char::isDigit)) {
+                                count = it
+                                apply(options + ("count" to it))
+                            }
+                        }, number = true)
+                        Hint("商品不超过 150 欧元时，每类收 3 欧元，适用至 2028-06-30。超过后请填写关税率。")
+                    } else Hint("请填写关税率。")
+                    EuSources()
+                }
+                "other" -> Hint("关税率和进口消费税率请自己填，按商品金额估算。")
+                else -> {
+                    Hint(when (country) {
+                        "gb" -> "商品不超过 135 英镑免关税，标准增值税 20%。"
+                        "kr" -> "商品不超过 150 美元免税，超过后含国际邮费全额计税。"
+                        "ca" -> "邮寄商品不超过 20 加元免税，超过后请按省份填写税率。"
+                        "au" -> "商品不超过 1,000 澳元时通常不征入境税，超过后 GST 10%。"
+                        else -> "美国关税请按商品和原产地填写。"
+                    })
+                    Source("目的地官方规则", country)
+                }
+            }
+            Hint("酒、烟、礼物另有规定，不适用此估算。")
+        }
+    }
+    if (country == null) ActionButton("自定义邮费", icon = RhineIcons.Add) {
+        edit(FeeLine(UUID.randomUUID().toString(), "运费", FeeAmount.Fixed(BigDecimal.ZERO, code), FeeBase.ORIGINAL))
+    }
+}
+
+@Composable
 private fun CardPanel(fees: List<FeeRowUi>, onApply: (String, Map<String, String>) -> Unit) {
     if (fees.none { it.line.ruleId == "card/card" }) {
-        ActionButton("加刷卡手续费", icon = RhineIcons.Add) { onApply(Template.CARD.id, emptyMap()) }
+        ActionButton("外币刷卡", icon = RhineIcons.Add) { onApply(Template.CARD.id, emptyMap()) }
     }
     Hint("各银行收费不同，请按自己的发卡行填写。例如招商银行信用卡消费非美元外币收 1.5%，全币种卡免收。")
 }
@@ -337,7 +457,7 @@ private fun RulePanel(template: Template, fees: List<FeeRowUi>, onApply: (String
                 set("special", if (it) "true" else null, ready)
             }
             food(ready)
-            Hint("酒和烟另有税种，这里算不了。运费和通关手续费请在「自定义」里加。")
+            Hint("皮包、鞋和针织衣物不适用简易税率。")
             Source("规则来自日本海关和财务省", "duty", "ratio", "food".takeIf { options["food"] == "true" })
         }
         Template.SHOP -> {
@@ -374,9 +494,18 @@ private fun Label(text: String) {
 
 /** Shows where a rule comes from, when it was checked, and any change that is already scheduled. */
 @Composable
+private fun EuSources() {
+    val duty = Rules.periods.getValue("eu").first()
+    val vat = Rules.periods.getValue("deVat").first()
+    Hint("规则来自欧盟委员会，${vat.checkedOn} 核对。结果为估算。")
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+        SourceLink("关税来源", duty.source)
+        SourceLink("增值税来源", vat.source)
+    }
+}
+
+@Composable
 private fun Source(origin: String, vararg keys: String?) {
-    val colors = RhineTheme.colors
-    val uriHandler = LocalUriHandler.current
     val today = LocalDate.now()
     val periods = keys.filterNotNull().mapNotNull { key ->
         val list = Rules.periods.getValue(key)
@@ -393,12 +522,19 @@ private fun Source(origin: String, vararg keys: String?) {
         }
     }
     Hint("$origin，${first.checkedOn} 核对。${changes.joinToString("")}结果为估算。")
+    SourceLink("查看来源", first.source)
+}
+
+@Composable
+private fun SourceLink(label: String, url: String) {
+    val colors = RhineTheme.colors
+    val uriHandler = LocalUriHandler.current
     Text(
-        text = "查看来源",
+        text = label,
         style = MaterialTheme.typography.bodySmall.copy(textDecoration = TextDecoration.Underline),
         color = colors.textSecondary,
         modifier = Modifier
-            .clickable(role = Role.Button) { runCatching { uriHandler.openUri(first.source) } }
+            .clickable(role = Role.Button) { runCatching { uriHandler.openUri(url) } }
             .padding(vertical = 8.dp),
     )
 }
@@ -423,7 +559,7 @@ private fun FeeEditor(
     val taxRule = !custom && line.ruleId !in userFilled
     var label by rememberSaveable(line.id) { mutableStateOf(line.label) }
     var fixed by rememberSaveable(line.id) {
-        mutableStateOf(amount is FeeAmount.Fixed || (amount == null && line.ruleId == "jp_shop/service"))
+        mutableStateOf(amount is FeeAmount.Fixed || (amount == null && line.ruleId in setOf("jp_shop/service", "shipping/fee")))
     }
     var value by rememberSaveable(line.id) {
         mutableStateOf(
@@ -447,7 +583,7 @@ private fun FeeEditor(
         } else {
             Text(line.label, style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
         }
-        if (!taxRule) {
+        if (!taxRule && line.ruleId != "shipping/fee" && line.options["group"] != "tax") {
             Segments(listOf(Segment("固定金额"), Segment("百分比")), if (fixed) 0 else 1, perRow = 2) { fixed = it == 0 }
             Spacer(Modifier.height(12.dp))
         }
@@ -477,9 +613,9 @@ private fun FeeEditor(
             Spacer(Modifier.height(12.dp))
             Segments(listOf(Segment("加到合计"), Segment("从合计减去")), if (refund) 1 else 0, perRow = 2) { refund = it == 1 }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (existing) ActionButton("删除", danger = true, onClick = onRemove)
-            if (line.userEdited && taxRule) ActionButton("恢复默认", onClick = onReset)
+            if (line.hasEditedDefault()) ActionButton("恢复默认", onClick = onReset)
             ActionButton(
                 label = "保存",
                 modifier = Modifier.weight(1f),
@@ -501,7 +637,8 @@ private fun FeeEditor(
                 )
             }
         }
-        if (line.ruleId?.startsWith("jp_import/") == true && existing) Hint("删除时会同时去掉关税和进口消费税。")
+        if (line.ruleId == "shipping/fee") Hint("删除邮费时会一并删除该目的地的进口税。")
+        if (line.isImportTax && line.ruleId != "cn_mail/cn" && existing) Hint("删除时会同时去掉关税和进口消费税。")
         Spacer(Modifier.height(16.dp))
     }
 }

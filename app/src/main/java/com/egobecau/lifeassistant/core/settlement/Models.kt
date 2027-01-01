@@ -86,13 +86,19 @@ data class SettlementUiState(
     val expression: String = "",
     val message: String? = null,
     val rateDate: String,
+    val pending: PendingItemUi? = null,
 )
+
+/** An item from the currency page that waits for its note and fees. Amounts use its own currency. */
+data class PendingItemUi(val item: SettlementItemUi, val issue: String?)
 
 data class SavedSettlementUi(val id: String, val name: String, val total: String, val date: String)
 
 interface SettlementActions {
     fun addItem(currency: String)
-    fun addFromCurrencyPage()                       // 带上当前金额、币种和已加的费用
+    fun startFromCurrencyPage()                     // 带上当前金额、币种和已加的费用，先不加入
+    fun confirmPending(note: String)
+    fun cancelPending()
     fun selectItem(id: String)
     fun key(value: String)                          // 编辑选中项的金额
     fun setNote(id: String, note: String)

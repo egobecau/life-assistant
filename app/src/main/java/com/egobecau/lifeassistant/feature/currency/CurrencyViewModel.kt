@@ -214,6 +214,10 @@ class CurrencyViewModel(
         if (::snapshot.isInitialized) persist(settings.copy(theme = theme.name))
     }
 
+    override fun setShowFlags(show: Boolean) {
+        if (::snapshot.isInitialized) persist(settings.copy(showFlags = show))
+    }
+
     private fun persist(updated: UserSettings) {
         settings = updated
         publish()
@@ -271,6 +275,7 @@ class CurrencyViewModel(
             overwrite = input.overwrite,
             error = error,
             theme = ThemeMode.entries.firstOrNull { it.name == settings.theme } ?: ThemeMode.SYSTEM,
+            showFlags = settings.showFlags,
             source = sourceLabel,
             date = snapshot.table.date,
             cached = snapshot.cached || !online,

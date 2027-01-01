@@ -29,6 +29,7 @@ class SettlementViewModel(application: Application) : AndroidViewModel(applicati
     private var sheet = records["draft"] ?: fresh()
     private var selected = sheet.items.firstOrNull()?.id
     private var overwrite = true
+    private var pending: SettlementItem? = null
     private val mutableState = MutableStateFlow(sheet.render(catalog, format))
     val state = mutableState.asStateFlow()
 
@@ -65,7 +66,8 @@ class SettlementViewModel(application: Application) : AndroidViewModel(applicati
         }
         mutableState.value = sheet.render(catalog, format).copy(selectedId = selected,
             expression = item?.let { AmountEntry(it.expression).display }.orEmpty(),
-            message = message, saved = summaries)
+            message = message, saved = summaries,
+            pending = pending?.preview(catalog, format, latest))
     }
 
     private fun change(next: Settlement, message: String? = null, save: Boolean = false, delete: String? = null) {
@@ -85,6 +87,10 @@ class SettlementViewModel(application: Application) : AndroidViewModel(applicati
     }
 
     private fun edit(id: String, transform: (SettlementItem) -> SettlementItem) {
+        pending?.takeIf { it.id == id }?.let {
+            pending = transform(it)
+            return publish()
+        }
         change(sheet.copy(items = sheet.items.map { if (it.id == id) transform(it) else it }))
     }
 
@@ -97,8 +103,20 @@ class SettlementViewModel(application: Application) : AndroidViewModel(applicati
     override fun addItem(currency: String) =
         add(SettlementItem(UUID.randomUUID().toString(), "", currency, "0", emptyList()))
 
-    override fun addFromCurrencyPage() {
-        currencyPage?.currentItem()?.let(::add)
+    override fun startFromCurrencyPage() {
+        pending = currencyPage?.currentItem()
+        publish()
+    }
+
+    override fun confirmPending(note: String) {
+        val item = pending ?: return
+        pending = null
+        add(item.copy(note = note.trim()))
+    }
+
+    override fun cancelPending() {
+        pending = null
+        publish()
     }
 
     override fun selectItem(id: String) {
@@ -172,14 +190,5 @@ class SettlementViewModel(application: Application) : AndroidViewModel(applicati
         change(next, delete = id)
     }
 
-    override fun copyText(): String = with(state.value) {
-        buildString {
-            appendLine(name ?: "结算单")
-            for (item in items) {
-                appendLine("${item.note} ${item.amount} ${item.currency.code} → ${item.subtotal} ${target.code}")
-                item.fees.forEach { appendLine("  ${it.label} ${it.amount} ${target.code}") }
-            }
-            append(incomplete ?: "合计 $total ${target.code}")
-        }
-    }
+    override fun copyText() = state.value.asText()
 }

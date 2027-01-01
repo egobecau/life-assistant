@@ -27,6 +27,7 @@ data class CurrencyUiState(
     val overwrite: Boolean = true,
     val error: String? = null,
     val theme: ThemeMode = ThemeMode.SYSTEM,
+    val showFlags: Boolean = false,
     val source: String = "",
     val date: String = "",
     val cached: Boolean = false,
@@ -47,6 +48,7 @@ interface CurrencyActions {
     fun move(code: String, delta: Int)
     fun refresh()
     fun setTheme(theme: ThemeMode)
+    fun setShowFlags(show: Boolean)
     fun applyTemplate(template: String, options: Map<String, String>)
     fun updateFee(fee: FeeLine) // Adds the fee when its id is new.
     fun removeFee(feeId: String)

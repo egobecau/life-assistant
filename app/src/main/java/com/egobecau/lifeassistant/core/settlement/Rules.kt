@@ -14,11 +14,29 @@ data class RulePeriod(
 )
 
 object Rules {
+    private const val euRates = "https://europa.eu/youreurope/business/finance-and-tax/vat/vat-rules-rates/"
+    private const val euDuty = "https://taxation-customs.ec.europa.eu/news/guidance-and-legal-text-temporary-flat-fee-low-value-imports-which-will-apply-until-1-july-2028-2026-06-08_en"
+    private const val korea = "https://www.customs.go.kr/kcs/ad/tax/BuyTaxCalculation.do"
+    // For rules without a published start date, support starts on the verification date.
+    private fun verified(url: String, value: String) = listOf(RulePeriod(url, "2027-01-01", null, value))
     private const val customs = "https://www.customs.go.jp/tetsuzuki/c-answer/"
     private const val food = "https://www.nta.go.jp/taxes/shiraberu/zeimokubetsu/shohi/keigenzeiritsu/pdf/0026008-127_qa.pdf"
     private const val reform = "https://www.mof.go.jp/about_mof/bills/221diet/kz20260220g.html"
     private const val china = "https://gss.mof.gov.cn/gzdt/zhengcefabu/202411/P020241129682518318359.pdf"
     val periods = mapOf(
+        "us" to listOf(RulePeriod("https://www.federalregister.gov/d/2026-12669", "2026-07-24", null, "0")),
+        "gb" to verified("https://www.gov.uk/goods-sent-from-abroad/tax-and-duty", "135"),
+        "gbVat" to listOf(RulePeriod("https://www.gov.uk/vat-rates", "2011-01-04", null, ".20")),
+        "eu" to listOf(RulePeriod(euDuty, "2026-07-01", "2028-06-30", "150")),
+        "euDuty" to listOf(RulePeriod(euDuty, "2026-07-01", "2028-06-30", "3")),
+        "deVat" to verified(euRates, ".19"),
+        "frVat" to verified(euRates, ".20"),
+        "nlVat" to verified(euRates, ".21"),
+        "kr" to verified(korea, "150"),
+        "krVat" to verified(korea, ".10"),
+        "ca" to verified("https://www.cbsa-asfc.gc.ca/import/courier/", "20"),
+        "au" to verified("https://www.abf.gov.au/buying-online/buying-online/", "1000"),
+        "auVat" to verified("https://www.abf.gov.au/importing-exporting-and-manufacturing/importing/cost-of-importing-goods/GST-and-other-taxes", ".10"),
         "food" to listOf(
             RulePeriod(food, "2019-10-01", "2027-03-31", ".08"),
             RulePeriod(food, "2027-04-01", "2029-03-31", ".01"),
@@ -71,12 +89,24 @@ object Rules {
                     line("service", "退税手续费", null))
                 else -> listOf(line("vat", "消费税", vat?.let { FeeAmount.Percent(it) }))
             }
-            "card" -> listOf(line("card", "刷卡手续费", null))
+            "mail" -> {
+                val country = options["country"] ?: return emptyList()
+                if (country == "jp_import" || country == "cn_mail") return template(country, options, date)
+                val vatKey = if (country == "eu") options["region"] else country
+                val vatRate = periods["${vatKey}Vat"]?.let { value("${vatKey}Vat", date) }
+                buildList {
+                    add(line("duty", "关税", null))
+                    if (country != "us") add(line("vat", "进口消费税",
+                        vatRate?.let { FeeAmount.Percent(it.toBigDecimal()) }))
+                }
+            }
+            "card" -> listOf(line("card", "外币刷卡手续费", null))
             else -> emptyList()
         }
     }
 
     fun restore(line: FeeLine, date: LocalDate): FeeLine {
+        if (line.ruleId == "shipping/fee") return line
         val rule = line.ruleId ?: return line
         val current = template(rule.substringBefore('/'), line.options, date).find { it.ruleId == rule }
         return current?.copy(id = line.id) ?: line.copy(amount = null, userEdited = false)
@@ -103,11 +133,34 @@ fun List<FeeLine>.update(line: FeeLine): List<FeeLine> {
 }
 
 fun List<FeeLine>.withTemplate(name: String, options: Map<String, String>): List<FeeLine> {
+    if (name == "mail") {
+        val existing = firstOrNull { it.isPostage && it.amount is FeeAmount.Fixed }
+        val postage = FeeLine(existing?.id ?: UUID.randomUUID().toString(), "邮费",
+            existing?.amount, FeeBase.ORIGINAL, ruleId = "shipping/fee", options = options)
+        val taxes = if (options["paid"] == "true") emptyList() else Rules.template(name, options).map { next ->
+            val previous = find { it.ruleId == next.ruleId && it.options["country"] == options["country"] }
+            val sameRate = previous != null && listOf("rate", "special", "food", "region").all {
+                previous.options[it] == options[it]
+            }
+            if (previous?.userEdited == true && sameRate) next.copy(amount = previous.amount, userEdited = true)
+            else next
+        }
+        return filterNot { it === existing || it.isImportTax || it.ruleId == "shipping/fee" } + postage + taxes
+    }
     val additions = Rules.template(name, options)
     return filterNot { it.ruleId?.startsWith("$name/") == true } + additions
 }
 
 fun List<FeeLine>.without(id: String): List<FeeLine> {
+    val removed = find { it.id == id }
+    if (removed?.ruleId == "shipping/fee") return filterNot { it.id == id || it.isImportTax }
+    if (removed?.ruleId?.startsWith("mail/") == true) return filterNot { it.isImportTax }
     val paired = find { it.id == id }?.ruleId?.startsWith("jp_import/") == true
     return filterNot { it.id == id || (paired && it.ruleId?.startsWith("jp_import/") == true) }
 }
+
+val FeeLine.isImportTax: Boolean
+    get() = ruleId?.substringBefore('/') in setOf("cn_mail", "jp_import", "mail")
+
+val FeeLine.isPostage: Boolean
+    get() = ruleId == "shipping/fee" || (ruleId == null && label in setOf("运费", "邮费"))

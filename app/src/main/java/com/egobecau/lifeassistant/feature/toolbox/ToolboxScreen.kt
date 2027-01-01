@@ -37,6 +37,7 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.egobecau.lifeassistant.feature.common.ActionButton
+import com.egobecau.lifeassistant.feature.common.OptionRow
 import com.egobecau.lifeassistant.feature.common.RhineDialog
 import com.egobecau.lifeassistant.feature.common.Segment
 import com.egobecau.lifeassistant.feature.common.Segments
@@ -78,6 +79,8 @@ internal fun ToolboxScreen(
                 items = themes.map { Segment(it.second) },
                 selected = themes.indexOfFirst { it.first == state.theme },
             ) { actions.setTheme(themes[it].first) }
+            Spacer(Modifier.height(6.dp))
+            OptionRow("在汇率页显示国旗", state.showFlags, actions::setShowFlags)
 
             Heading("汇率")
             Info("来源", state.source.ifBlank { "等待加载" })

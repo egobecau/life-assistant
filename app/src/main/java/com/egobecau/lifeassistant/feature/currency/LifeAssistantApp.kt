@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import com.egobecau.lifeassistant.core.settlement.FeeLine
 import com.egobecau.lifeassistant.core.settlement.SettlementActions
 import com.egobecau.lifeassistant.core.settlement.SettlementUiState
+import com.egobecau.lifeassistant.feature.settlement.AddToSettlementSheet
 import com.egobecau.lifeassistant.feature.settlement.SettlementScreen
 import com.egobecau.lifeassistant.feature.toolbox.ToolboxScreen
 import com.egobecau.lifeassistant.ui.theme.LifeAssistantTheme
@@ -113,10 +114,7 @@ fun LifeAssistantApp(
                         onEditMode = { editMode = it },
                         onAddCurrency = { addingCurrency = true },
                         onKeypadOpen = { keypadOpen = it },
-                        onAddToSettlement = {
-                            settlementActions.addFromCurrencyPage()
-                            notice = "已加入结算，现有 ${settlement.items.size + 1} 笔"
-                        },
+                        onAddToSettlement = settlementActions::startFromCurrencyPage,
                         onNotice = { notice = it },
                     )
                     AppTab.SETTLEMENT -> SettlementScreen(
@@ -138,6 +136,14 @@ fun LifeAssistantApp(
             }
         }
 
+        settlement.pending?.let { pending ->
+            AddToSettlementSheet(
+                pending = pending,
+                currencies = state.rows.filter { it.currency.available }.map { it.currency.code },
+                actions = settlementActions,
+                onAdded = { notice = "已加入结算，这是第 ${settlement.items.size + 1} 笔" },
+            )
+        }
         if (addingCurrency) {
             AddCurrencyDialog(
                 catalog = state.catalog,
@@ -195,6 +201,7 @@ private val previewActions = object : CurrencyActions {
     override fun move(code: String, delta: Int) {}
     override fun refresh() {}
     override fun setTheme(theme: ThemeMode) {}
+    override fun setShowFlags(show: Boolean) {}
     override fun applyTemplate(template: String, options: Map<String, String>) {}
     override fun updateFee(fee: FeeLine) {}
     override fun removeFee(feeId: String) {}
